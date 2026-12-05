@@ -85,6 +85,8 @@ DESKTOP_JAR=$(find audio-app/target -maxdepth 1 -type f \
 java -jar "$DESKTOP_JAR"
 ```
 
+The same desktop jar supports [headless microphone layout search and acoustic event markers](docs/measurement-design.md).
+
 Run the web workflow workbench:
 
 ```bash

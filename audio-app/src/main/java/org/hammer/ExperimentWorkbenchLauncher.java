@@ -3,13 +3,17 @@ package org.hammer;
 import java.awt.Desktop;
 import java.awt.EventQueue;
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import javax.sound.sampled.UnsupportedAudioFileException;
 import org.hammer.audio.experiment.document.ExperimentDocumentService;
+import org.hammer.audio.experimental.acoustic.design.AcousticMeasurementCli;
 import org.hammer.audio.pluginhost.PluginManager;
 import org.hammer.audio.pluginhost.PluginRegistry;
 import org.hammer.audio.ui.theme.UiTheme;
@@ -27,7 +31,11 @@ public final class ExperimentWorkbenchLauncher {
   }
 
   /** Start the Swing workbench on the event-dispatch thread. */
-  public static void main(String[] args) {
+  public static void main(String[] args) throws IOException, UnsupportedAudioFileException {
+    if (args.length > 0 && "--measurement".equals(args[0])) {
+      AcousticMeasurementCli.run(Arrays.copyOfRange(args, 1, args.length), System.out);
+      return;
+    }
     EventQueue.invokeLater(
         () -> {
           try {
