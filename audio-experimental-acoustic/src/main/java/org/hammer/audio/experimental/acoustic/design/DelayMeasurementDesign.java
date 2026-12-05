@@ -1,6 +1,6 @@
 package org.hammer.audio.experimental.acoustic.design;
 
-import de.regelsuche.measurement.IntegerMeasurementDesign;
+import de.regelsuche.sdk.optimization.MeasurementPlanning;
 import java.io.IOException;
 import java.io.Writer;
 import java.util.LinkedHashMap;
@@ -84,7 +84,7 @@ public final class DelayMeasurementDesign {
     }
   }
 
-  private record Choice(List<Integer> layout, IntegerMeasurementDesign.Plan plan) {
+  private record Choice(List<Integer> layout, MeasurementPlanning.ColumnPlan plan) {
     // The column indices in a shared plan belong to this physical microphone layout.
   }
 
@@ -101,7 +101,7 @@ public final class DelayMeasurementDesign {
       layouts++;
       List<Integer> microphones = IntStream.of(indices(layout)).boxed().toList();
       DelayTable table = new DelayTable(input, input.training(), microphones);
-      IntegerMeasurementDesign.Plan plan = table.search(input.pairBudget(), MAXIMUM_WORK - spent);
+      MeasurementPlanning.ColumnPlan plan = table.search(input.pairBudget(), MAXIMUM_WORK - spent);
       plans += plan.candidates();
       spent += plan.work();
       if (best == null || plan.improves(best.plan())) {
@@ -131,7 +131,7 @@ public final class DelayMeasurementDesign {
   private static Evaluation evaluate(
       DelayExperiment input, List<Vector2> points, List<Integer> microphones, int[] selected) {
     DelayTable table = new DelayTable(input, points, microphones);
-    IntegerMeasurementDesign.Score score = table.score(selected);
+    MeasurementPlanning.ColumnScore score = table.score(selected);
     Map<List<Integer>, List<Integer>> groups =
         IntStream.range(0, points.size())
             .boxed()

@@ -1,6 +1,6 @@
 package org.hammer.audio.experimental.acoustic.design;
 
-import de.regelsuche.measurement.IntegerMeasurementDesign;
+import de.regelsuche.sdk.optimization.MeasurementPlanning;
 import java.io.IOException;
 import java.io.Writer;
 import java.util.ArrayList;
@@ -44,8 +44,8 @@ final class DelayTable {
     }
   }
 
-  IntegerMeasurementDesign.Plan search(int maximumPairs, long remainingWork) {
-    return IntegerMeasurementDesign.search(readings, maximumPairs, remainingWork);
+  MeasurementPlanning.ColumnPlan search(int maximumPairs, long remainingWork) {
+    return MeasurementPlanning.selectColumns(readings, maximumPairs, remainingWork);
   }
 
   List<String> labels(int[] columns) {
@@ -65,8 +65,8 @@ final class DelayTable {
     return List.copyOf(values);
   }
 
-  IntegerMeasurementDesign.Score score(int[] columns) {
-    return IntegerMeasurementDesign.score(readings, columns);
+  MeasurementPlanning.ColumnScore score(int[] columns) {
+    return MeasurementPlanning.scoreColumns(readings, columns);
   }
 
   /**

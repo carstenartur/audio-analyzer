@@ -11,7 +11,7 @@
   <dependencies>
     <dependency>
       <groupId>io.github.carstenartur</groupId>
-      <artifactId>regelsuche-measurement-core</artifactId>
+      <artifactId>regelsuche-optimization-sdk</artifactId>
     </dependency>
     <dependency>
       <groupId>${project.groupId}</groupId>
@@ -63,8 +63,8 @@
       <snapshots>
         <enabled>false</enabled>
       </snapshots>
-      <id>regelsuche-measurement-releases</id>
-      <url>${regelsuche.measurement.repository}</url>
+      <id>regelsuche-sdk-releases</id>
+      <url>${regelsuche.sdk.repository}</url>
     </repository>
   </repositories>
 </project>
