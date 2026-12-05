@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AcousticMeasurementCli.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Audio Analyzer Experimental Acoustic</a> &gt; <a href="index.source.html" class="el_package">org.hammer.audio.experimental.acoustic.design</a> &gt; <span class="el_source">AcousticMeasurementCli.java</span></div><h1>AcousticMeasurementCli.java</h1><pre class="source lang-java linenums">package org.hammer.audio.experimental.acoustic.design;
+
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import javax.sound.sampled.UnsupportedAudioFileException;
+import org.hammer.audio.plugin.HeadlessCommand;
+
+/** Headless measurement commands shared with the desktop application's launcher. */
+<span class="nc" id="L14">public final class AcousticMeasurementCli implements HeadlessCommand {</span>
+<span class="fc" id="L15">  private static final JsonMapper JSON =</span>
+<span class="fc" id="L16">      JsonMapper.builder()</span>
+<span class="fc" id="L17">          .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)</span>
+<span class="fc" id="L18">          .enable(</span>
+              DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+              DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES,
+              DeserializationFeature.FAIL_ON_NULL_CREATOR_PROPERTIES,
+              DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+<span class="fc" id="L23">          .build();</span>
+
+  @Override
+  public String flag() {
+<span class="nc" id="L27">    return &quot;--measurement&quot;;</span>
+  }
+
+  @Override
+  public void execute(String[] arguments, PrintStream output) throws IOException {
+    try {
+<span class="nc" id="L33">      run(arguments, output);</span>
+<span class="nc" id="L34">    } catch (UnsupportedAudioFileException exception) {</span>
+<span class="nc" id="L35">      throw new IOException(&quot;Unsupported audio marker file&quot;, exception);</span>
+<span class="nc" id="L36">    }</span>
+<span class="nc" id="L37">  }</span>
+
+  /** Run a measurement command, with the command name as the first argument. */
+  public static void run(String[] args, PrintStream output)
+      throws IOException, UnsupportedAudioFileException {
+<span class="fc bfc" id="L42" title="All 6 branches covered.">    if ((args.length == 1 || args.length == 2) &amp;&amp; &quot;tdoa-example&quot;.equals(args[0])) {</span>
+<span class="fc" id="L43">      output.println(</span>
+<span class="fc" id="L44">          JSON.writerWithDefaultPrettyPrinter()</span>
+<span class="pc bpc" id="L45" title="1 of 2 branches missed.">              .writeValueAsString(profile(args.length == 1 ? &quot;default&quot; : args[1])));</span>
+<span class="pc bpc" id="L46" title="1 of 6 branches missed.">    } else if (args.length &gt;= 2 &amp;&amp; args.length &lt;= 3 &amp;&amp; &quot;tdoa&quot;.equals(args[0])) {</span>
+      DelayExperiment experiment =
+<span class="pc bpc" id="L48" title="1 of 2 branches missed.">          isProfile(args[1])</span>
+<span class="nc" id="L49">              ? profile(args[1])</span>
+<span class="fc" id="L50">              : JSON.readValue(Path.of(args[1]).toFile(), DelayExperiment.class);</span>
+<span class="fc" id="L51">      DelayMeasurementDesign.Result design = DelayMeasurementDesign.analyze(experiment);</span>
+<span class="pc bpc" id="L52" title="1 of 2 branches missed.">      if (args.length == 3) {</span>
+<span class="fc" id="L53">        Path destination = Path.of(args[2]);</span>
+<span class="pc bpc" id="L54" title="1 of 2 branches missed.">        if (!isProfile(args[1])</span>
+<span class="fc bfc" id="L55" title="All 2 branches covered.">            &amp;&amp; Files.exists(destination)</span>
+<span class="pc bpc" id="L56" title="1 of 2 branches missed.">            &amp;&amp; Files.isSameFile(destination, Path.of(args[1]))) {</span>
+<span class="fc" id="L57">          throw new IllegalArgumentException(&quot;Choose a separate TSV output file&quot;);</span>
+        }
+<span class="fc" id="L59">        try (BufferedWriter writer = Files.newBufferedWriter(destination)) {</span>
+<span class="fc" id="L60">          DelayMeasurementDesign.exportTable(design, writer);</span>
+        }
+      }
+<span class="fc" id="L63">      output.println(JSON.writeValueAsString(design));</span>
+<span class="pc bpc" id="L64" title="1 of 4 branches missed.">    } else if (args.length == 3 &amp;&amp; &quot;tone-write&quot;.equals(args[0])) {</span>
+<span class="fc" id="L65">      AcousticMarker.write(args[1], Path.of(args[2]));</span>
+<span class="pc bpc" id="L66" title="1 of 4 branches missed.">    } else if (args.length == 2 &amp;&amp; &quot;tone-read&quot;.equals(args[0])) {</span>
+<span class="fc" id="L67">      output.println(AcousticMarker.read(Path.of(args[1])));</span>
+    } else {
+<span class="fc" id="L69">      throw new IllegalArgumentException(</span>
+          &quot;Commands: tdoa-example [default|perimeter] | tdoa default|perimeter|INPUT.json&quot;
+              + &quot; [TABLE.tsv] | tone-write SLOTS OUTPUT.wav | tone-read INPUT.wav&quot;);
+    }
+<span class="fc" id="L73">  }</span>
+
+  private static boolean isProfile(String name) {
+<span class="pc bpc" id="L76" title="2 of 4 branches missed.">    return &quot;default&quot;.equals(name) || &quot;perimeter&quot;.equals(name);</span>
+  }
+
+  private static DelayExperiment profile(String name) {
+<span class="pc bpc" id="L80" title="2 of 3 branches missed.">    return switch (name) {</span>
+<span class="nc" id="L81">      case &quot;default&quot; -&gt; DelayExperiment.simulation();</span>
+<span class="fc" id="L82">      case &quot;perimeter&quot; -&gt; DelayExperiment.perimeter();</span>
+<span class="nc" id="L83">      default -&gt; throw new IllegalArgumentException(&quot;Unknown TDOA profile &quot; + name);</span>
+    };
+  }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.15.202606040825</span></div></body></html>

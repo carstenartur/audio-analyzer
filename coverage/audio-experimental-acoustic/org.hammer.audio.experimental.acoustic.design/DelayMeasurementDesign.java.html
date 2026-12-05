@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DelayMeasurementDesign.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Audio Analyzer Experimental Acoustic</a> &gt; <a href="index.source.html" class="el_package">org.hammer.audio.experimental.acoustic.design</a> &gt; <span class="el_source">DelayMeasurementDesign.java</span></div><h1>DelayMeasurementDesign.java</h1><pre class="source lang-java linenums">package org.hammer.audio.experimental.acoustic.design;
+
+import java.io.IOException;
+import java.io.Writer;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import org.hammer.audio.geometry.Vector2;
+
+/** Exact subset search on an explicitly quantized, finite, noiseless direct-propagation model. */
+public final class DelayMeasurementDesign {
+  private static final long MAXIMUM_WORK = 250_000_000L;
+
+  private DelayMeasurementDesign() {
+    // Static operations only.
+  }
+
+  /**
+   * Points in a group have identical ideal readings under the selected microphone pairs.
+   *
+   * @param samples integer delay tuple in the selected pair order
+   * @param pointIndices input indices of positions producing this tuple
+   */
+  public record Alias(List&lt;Integer&gt; samples, List&lt;Integer&gt; pointIndices) {
+<span class="fc" id="L27">    public Alias {</span>
+<span class="fc" id="L28">      samples = List.copyOf(samples);</span>
+<span class="fc" id="L29">      pointIndices = List.copyOf(pointIndices);</span>
+<span class="fc" id="L30">    }</span>
+  }
+
+  /**
+   * Worst-case gap in samples, its first witness, and every exact signature collision.
+   *
+   * @param points source positions on this grid
+   * @param distinctSignatures number of distinct delay tuples
+   * @param gapSamples minimum pairwise maximum-coordinate separation
+   * @param aliasedPairs number of unordered position pairs sharing a tuple
+   * @param firstPoint index of the first position in a closest pair
+   * @param secondPoint index of the second position in a closest pair
+   * @param robust whether all closed measurement error boxes on this grid are disjoint
+   * @param aliases groups of positions sharing one tuple
+   */
+  public record Evaluation(
+      int points,
+      int distinctSignatures,
+      int gapSamples,
+      int aliasedPairs,
+      int firstPoint,
+      int secondPoint,
+      boolean robust,
+      List&lt;Alias&gt; aliases) {
+<span class="fc" id="L54">    public Evaluation {</span>
+<span class="fc" id="L55">      aliases = List.copyOf(aliases);</span>
+<span class="fc" id="L56">    }</span>
+  }
+
+  /**
+   * Physical layout and pair plan selected on the training grid.
+   *
+   * @param model propagation and quantization model identifier
+   * @param input geometry and search conditions
+   * @param microphones indices in the original candidate list
+   * @param pairs names of the selected readouts in tuple order
+   * @param layoutsChecked number of physical layouts evaluated
+   * @param pairPlansChecked number of layout and readout combinations evaluated
+   * @param training evaluation on the training positions
+   * @param heldOut fixed-plan evaluation on independent positions, or null for an empty grid
+   */
+  public record Result(
+      String model,
+      DelayExperiment input,
+      List&lt;Integer&gt; microphones,
+      List&lt;String&gt; pairs,
+      long layoutsChecked,
+      long pairPlansChecked,
+      Evaluation training,
+      Evaluation heldOut) {
+<span class="fc" id="L80">    public Result {</span>
+<span class="fc" id="L81">      microphones = List.copyOf(microphones);</span>
+<span class="fc" id="L82">      pairs = List.copyOf(pairs);</span>
+<span class="fc" id="L83">    }</span>
+  }
+
+<span class="fc" id="L86">  private record Choice(List&lt;Integer&gt; layout, int mask, DelayTable.Score score) {</span>
+    boolean improves(Choice best) {
+<span class="fc bfc" id="L88" title="All 4 branches covered.">      if (best == null || score.gap() != best.score.gap()) {</span>
+<span class="fc bfc" id="L89" title="All 4 branches covered.">        return best == null || score.gap() &gt; best.score.gap();</span>
+      }
+<span class="fc bfc" id="L91" title="All 2 branches covered.">      if (score.aliasedPairs() != best.score.aliasedPairs()) {</span>
+<span class="fc bfc" id="L92" title="All 2 branches covered.">        return score.aliasedPairs() &lt; best.score.aliasedPairs();</span>
+      }
+<span class="pc bpc" id="L94" title="1 of 2 branches missed.">      return Integer.bitCount(mask) &lt; Integer.bitCount(best.mask);</span>
+    }
+  }
+
+  /** Maximize the minimum gap, then minimize exact alias pairs, then minimize readout count. */
+  public static Result analyze(DelayExperiment input) {
+<span class="fc" id="L100">    long layouts = 0;</span>
+<span class="fc" id="L101">    long plans = 0;</span>
+<span class="fc" id="L102">    long spent = 0;</span>
+<span class="fc" id="L103">    Choice best = null;</span>
+<span class="fc" id="L104">    int n = input.training().size();</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">    for (int layout = 0; layout &lt; 1 &lt;&lt; input.microphones().size(); layout++) {</span>
+<span class="fc bfc" id="L106" title="All 2 branches covered.">      if (Integer.bitCount(layout) != input.microphonesToUse()) {</span>
+<span class="fc" id="L107">        continue;</span>
+      }
+<span class="fc" id="L109">      layouts++;</span>
+<span class="fc" id="L110">      List&lt;Integer&gt; microphones = IntStream.of(indices(layout)).boxed().toList();</span>
+<span class="fc" id="L111">      DelayTable table = new DelayTable(input, input.training(), microphones);</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">      for (int mask = 0; mask &lt; 1 &lt;&lt; table.columns(); mask++) {</span>
+<span class="fc" id="L113">        int cost = Integer.bitCount(mask);</span>
+<span class="fc bfc" id="L114" title="All 2 branches covered.">        if (cost &lt;= input.pairBudget()) {</span>
+<span class="fc" id="L115">          plans++;</span>
+<span class="fc" id="L116">          spent += (long) n * (n - 1) / 2 * (1 + cost);</span>
+<span class="pc bpc" id="L117" title="1 of 2 branches missed.">          if (spent &gt; MAXIMUM_WORK) {</span>
+<span class="nc" id="L118">            throw new IllegalArgumentException(</span>
+                &quot;Search work limit reached; reduce the grid, layouts or pair budget&quot;);
+          }
+<span class="fc" id="L121">          Choice candidate = new Choice(microphones, mask, table.score(indices(mask)));</span>
+<span class="fc bfc" id="L122" title="All 2 branches covered.">          if (candidate.improves(best)) {</span>
+<span class="fc" id="L123">            best = candidate;</span>
+          }
+        }
+      }
+    }
+<span class="pc bpc" id="L128" title="1 of 2 branches missed.">    if (best == null) {</span>
+<span class="nc" id="L129">      throw new IllegalStateException(&quot;Empty search&quot;);</span>
+    }
+<span class="fc" id="L131">    int[] selected = indices(best.mask);</span>
+<span class="fc" id="L132">    DelayTable training = new DelayTable(input, input.training(), best.layout);</span>
+<span class="fc" id="L133">    Evaluation held = null;</span>
+<span class="fc bfc" id="L134" title="All 2 branches covered.">    if (!input.heldOut().isEmpty()) {</span>
+<span class="fc" id="L135">      held = evaluate(input, input.heldOut(), best.layout, selected);</span>
+    }
+<span class="fc" id="L137">    return new Result(</span>
+        &quot;direct-path-rounded-tdoa-v1&quot;,
+        input,
+        best.layout,
+<span class="fc" id="L141">        training.labels(selected),</span>
+        layouts,
+        plans,
+<span class="fc" id="L144">        evaluate(input, input.training(), best.layout, selected),</span>
+        held);
+  }
+
+  private static Evaluation evaluate(
+      DelayExperiment input, List&lt;Vector2&gt; points, List&lt;Integer&gt; microphones, int[] selected) {
+<span class="fc" id="L150">    DelayTable table = new DelayTable(input, points, microphones);</span>
+<span class="fc" id="L151">    DelayTable.Score score = table.score(selected);</span>
+<span class="fc" id="L152">    Map&lt;List&lt;Integer&gt;, List&lt;Integer&gt;&gt; groups =</span>
+<span class="fc" id="L153">        IntStream.range(0, points.size())</span>
+<span class="fc" id="L154">            .boxed()</span>
+<span class="fc" id="L155">            .collect(</span>
+<span class="fc" id="L156">                Collectors.groupingBy(</span>
+<span class="fc" id="L157">                    index -&gt; table.signature(index, selected),</span>
+                    LinkedHashMap::new,
+<span class="fc" id="L159">                    Collectors.toList()));</span>
+<span class="fc" id="L160">    List&lt;Alias&gt; aliases =</span>
+<span class="fc" id="L161">        groups.entrySet().stream()</span>
+<span class="fc bfc" id="L162" title="All 2 branches covered.">            .filter(group -&gt; group.getValue().size() &gt; 1)</span>
+<span class="fc" id="L163">            .map(group -&gt; new Alias(group.getKey(), group.getValue()))</span>
+<span class="fc" id="L164">            .toList();</span>
+<span class="fc" id="L165">    return new Evaluation(</span>
+<span class="fc" id="L166">        points.size(),</span>
+<span class="fc" id="L167">        groups.size(),</span>
+<span class="fc" id="L168">        score.gap(),</span>
+<span class="fc" id="L169">        score.aliasedPairs(),</span>
+<span class="fc" id="L170">        score.first(),</span>
+<span class="fc" id="L171">        score.second(),</span>
+<span class="fc bfc" id="L172" title="All 2 branches covered.">        score.gap() &gt; 2.0 * input.errorSamples(),</span>
+        aliases);
+  }
+
+  private static int[] indices(int bits) {
+<span class="fc bfc" id="L177" title="All 2 branches covered.">    return IntStream.range(0, Integer.SIZE - 1).filter(i -&gt; ((bits &gt;&gt;&gt; i) &amp; 1) != 0).toArray();</span>
+  }
+
+  /**
+   * Export every training position and every possible pair of the selected physical microphones.
+   */
+  public static void exportTable(Result design, Writer writer) throws IOException {
+<span class="fc" id="L184">    new DelayTable(design.input(), design.input().training(), design.microphones()).export(writer);</span>
+<span class="fc" id="L185">  }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.15.202606040825</span></div></body></html>

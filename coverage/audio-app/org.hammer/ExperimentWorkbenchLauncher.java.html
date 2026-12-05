@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ExperimentWorkbenchLauncher.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Audio Analyzer App</a> &gt; <a href="index.source.html" class="el_package">org.hammer</a> &gt; <span class="el_source">ExperimentWorkbenchLauncher.java</span></div><h1>ExperimentWorkbenchLauncher.java</h1><pre class="source lang-java linenums">package org.hammer;
+
+import java.awt.Desktop;
+import java.awt.EventQueue;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Objects;
+import java.util.ServiceLoader;
+import java.util.function.Consumer;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import org.hammer.audio.experiment.document.ExperimentDocumentService;
+import org.hammer.audio.plugin.HeadlessCommand;
+import org.hammer.audio.pluginhost.PluginManager;
+import org.hammer.audio.pluginhost.PluginRegistry;
+import org.hammer.audio.ui.theme.UiTheme;
+
+/**
+ * Launches the experiment-aware desktop with portable document preview and normalization actions.
+ */
+public final class ExperimentWorkbenchLauncher {
+
+<span class="fc" id="L26">  private static final Logger LOGGER =</span>
+<span class="fc" id="L27">      Logger.getLogger(ExperimentWorkbenchLauncher.class.getName());</span>
+
+  private ExperimentWorkbenchLauncher() {
+    // application entry point
+  }
+
+  /** Start the Swing workbench on the event-dispatch thread. */
+  public static void main(String[] args) throws IOException {
+<span class="pc bpc" id="L35" title="2 of 4 branches missed.">    if (args.length &gt; 0 &amp;&amp; &quot;--measurement&quot;.equals(args[0])) {</span>
+<span class="fc" id="L36">      HeadlessCommand command =</span>
+<span class="fc" id="L37">          ServiceLoader.load(HeadlessCommand.class).stream()</span>
+<span class="fc" id="L38">              .map(ServiceLoader.Provider::get)</span>
+<span class="fc" id="L39">              .filter(plugin -&gt; args[0].equals(plugin.flag()))</span>
+<span class="fc" id="L40">              .findFirst()</span>
+<span class="fc" id="L41">              .orElseThrow(</span>
+                  () -&gt;
+<span class="nc" id="L43">                      new IllegalStateException(</span>
+                          &quot;Missing measurement plugin on the runtime classpath&quot;));
+<span class="fc" id="L45">      command.execute(Arrays.copyOfRange(args, 1, args.length), System.out);</span>
+<span class="fc" id="L46">      return;</span>
+    }
+<span class="nc" id="L48">    EventQueue.invokeLater(</span>
+        () -&gt; {
+          try {
+<span class="nc" id="L51">            UiTheme.installDarkTheme();</span>
+<span class="nc" id="L52">            PluginRegistry plugins = new PluginManager().loadPlugins();</span>
+<span class="nc" id="L53">            ExperimentAudioAnalyseFrame frame = new ExperimentAudioAnalyseFrame();</span>
+<span class="nc" id="L54">            ExperimentDocumentService documentService =</span>
+<span class="nc" id="L55">                new ExperimentDocumentService(plugins.plugins());</span>
+<span class="nc" id="L56">            ExperimentDocumentSwingActions documentActions =</span>
+                new ExperimentDocumentSwingActions(frame, documentService);
+<span class="nc" id="L58">            frame.setDocumentContextSupplier(documentActions::documentContext);</span>
+<span class="nc" id="L59">            frame.setDocumentPluginSummary(documentService.pluginSections().toString());</span>
+<span class="nc" id="L60">            documentActions.install();</span>
+<span class="nc" id="L61">            installDesktopOpenFileHandler(documentActions::inspect);</span>
+<span class="nc" id="L62">            frame.setVisible(true);</span>
+<span class="nc" id="L63">            inspectStartupArguments(args, documentActions::inspect);</span>
+<span class="nc" id="L64">          } catch (RuntimeException exception) {</span>
+<span class="nc" id="L65">            LOGGER.log(Level.SEVERE, &quot;Failed to start experiment desktop workbench&quot;, exception);</span>
+<span class="nc" id="L66">          }</span>
+<span class="nc" id="L67">        });</span>
+<span class="nc" id="L68">  }</span>
+
+  /** Send non-blank startup file arguments through the same safe document-preview action. */
+  static void inspectStartupArguments(String[] args, Consumer&lt;Path&gt; inspector) {
+<span class="fc" id="L72">    Objects.requireNonNull(args, &quot;args&quot;);</span>
+<span class="fc" id="L73">    Objects.requireNonNull(inspector, &quot;inspector&quot;);</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">    for (String argument : args) {</span>
+<span class="fc bfc" id="L75" title="All 4 branches covered.">      if (argument == null || argument.isBlank()) {</span>
+<span class="fc" id="L76">        continue;</span>
+      }
+      try {
+<span class="fc" id="L79">        inspector.accept(Path.of(argument));</span>
+<span class="fc" id="L80">      } catch (InvalidPathException exception) {</span>
+<span class="fc" id="L81">        LOGGER.log(Level.WARNING, &quot;Ignoring invalid experiment document path argument&quot;, exception);</span>
+<span class="fc" id="L82">      }</span>
+    }
+<span class="fc" id="L84">  }</span>
+
+  /**
+   * Register already-running application open-file events when the desktop platform supports them.
+   */
+  static void installDesktopOpenFileHandler(Consumer&lt;Path&gt; inspector) {
+<span class="nc" id="L90">    Objects.requireNonNull(inspector, &quot;inspector&quot;);</span>
+    try {
+<span class="nc bnc" id="L92" title="All 2 branches missed.">      if (!Desktop.isDesktopSupported()) {</span>
+<span class="nc" id="L93">        return;</span>
+      }
+<span class="nc" id="L95">      Desktop desktop = Desktop.getDesktop();</span>
+<span class="nc bnc" id="L96" title="All 2 branches missed.">      if (!desktop.isSupported(Desktop.Action.APP_OPEN_FILE)) {</span>
+<span class="nc" id="L97">        return;</span>
+      }
+<span class="nc" id="L99">      desktop.setOpenFileHandler(</span>
+          event -&gt;
+<span class="nc" id="L101">              event.getFiles().stream()</span>
+<span class="nc" id="L102">                  .map(File::toPath)</span>
+<span class="nc" id="L103">                  .forEach(path -&gt; inspectOnEventThread(path, inspector)));</span>
+<span class="nc" id="L104">    } catch (SecurityException | UnsupportedOperationException exception) {</span>
+<span class="nc" id="L105">      LOGGER.log(Level.FINE, &quot;Desktop open-file integration is unavailable&quot;, exception);</span>
+<span class="nc" id="L106">    }</span>
+<span class="nc" id="L107">  }</span>
+
+  private static void inspectOnEventThread(Path source, Consumer&lt;Path&gt; inspector) {
+<span class="nc bnc" id="L110" title="All 2 branches missed.">    if (EventQueue.isDispatchThread()) {</span>
+<span class="nc" id="L111">      inspector.accept(source);</span>
+    } else {
+<span class="nc" id="L113">      EventQueue.invokeLater(() -&gt; inspector.accept(source));</span>
+    }
+<span class="nc" id="L115">  }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.15.202606040825</span></div></body></html>
