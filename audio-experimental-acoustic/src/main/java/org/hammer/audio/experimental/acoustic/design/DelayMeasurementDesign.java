@@ -1,5 +1,6 @@
 package org.hammer.audio.experimental.acoustic.design;
 
+import de.regelsuche.measurement.IntegerMeasurementDesign;
 import java.io.IOException;
 import java.io.Writer;
 import java.util.LinkedHashMap;
@@ -83,17 +84,7 @@ public final class DelayMeasurementDesign {
     }
   }
 
-  private record Choice(List<Integer> layout, int mask, DelayTable.Score score) {
-    boolean improves(Choice best) {
-      if (best == null || score.gap() != best.score.gap()) {
-        return best == null || score.gap() > best.score.gap();
-      }
-      if (score.aliasedPairs() != best.score.aliasedPairs()) {
-        return score.aliasedPairs() < best.score.aliasedPairs();
-      }
-      return Integer.bitCount(mask) < Integer.bitCount(best.mask);
-    }
-  }
+  private record Choice(List<Integer> layout, IntegerMeasurementDesign.Plan plan) {}
 
   /** Maximize the minimum gap, then minimize exact alias pairs, then minimize readout count. */
   public static Result analyze(DelayExperiment input) {
@@ -101,7 +92,6 @@ public final class DelayMeasurementDesign {
     long plans = 0;
     long spent = 0;
     Choice best = null;
-    int n = input.training().size();
     for (int layout = 0; layout < 1 << input.microphones().size(); layout++) {
       if (Integer.bitCount(layout) != input.microphonesToUse()) {
         continue;
@@ -109,26 +99,17 @@ public final class DelayMeasurementDesign {
       layouts++;
       List<Integer> microphones = IntStream.of(indices(layout)).boxed().toList();
       DelayTable table = new DelayTable(input, input.training(), microphones);
-      for (int mask = 0; mask < 1 << table.columns(); mask++) {
-        int cost = Integer.bitCount(mask);
-        if (cost <= input.pairBudget()) {
-          plans++;
-          spent += (long) n * (n - 1) / 2 * (1 + cost);
-          if (spent > MAXIMUM_WORK) {
-            throw new IllegalArgumentException(
-                "Search work limit reached; reduce the grid, layouts or pair budget");
-          }
-          Choice candidate = new Choice(microphones, mask, table.score(indices(mask)));
-          if (candidate.improves(best)) {
-            best = candidate;
-          }
-        }
+      IntegerMeasurementDesign.Plan plan = table.search(input.pairBudget(), MAXIMUM_WORK - spent);
+      plans += plan.candidates();
+      spent += plan.work();
+      if (best == null || plan.improves(best.plan())) {
+        best = new Choice(microphones, plan);
       }
     }
     if (best == null) {
       throw new IllegalStateException("Empty search");
     }
-    int[] selected = indices(best.mask);
+    int[] selected = best.plan().selected().stream().mapToInt(Integer::intValue).toArray();
     DelayTable training = new DelayTable(input, input.training(), best.layout);
     Evaluation held = null;
     if (!input.heldOut().isEmpty()) {
@@ -148,7 +129,7 @@ public final class DelayMeasurementDesign {
   private static Evaluation evaluate(
       DelayExperiment input, List<Vector2> points, List<Integer> microphones, int[] selected) {
     DelayTable table = new DelayTable(input, points, microphones);
-    DelayTable.Score score = table.score(selected);
+    IntegerMeasurementDesign.Score score = table.score(selected);
     Map<List<Integer>, List<Integer>> groups =
         IntStream.range(0, points.size())
             .boxed()
@@ -165,8 +146,8 @@ public final class DelayMeasurementDesign {
     return new Evaluation(
         points.size(),
         groups.size(),
-        score.gap(),
-        score.aliasedPairs(),
+        Math.toIntExact(score.gap()),
+        Math.toIntExact(score.aliasedPairs()),
         score.first(),
         score.second(),
         score.gap() > 2.0 * input.errorSamples(),

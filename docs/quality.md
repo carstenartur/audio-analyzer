@@ -12,7 +12,7 @@ Run before merging:
 
 This covers:
 
-- Java 21 enforcement;
+- Java 25 enforcement;
 - Java and TypeScript compilation;
 - unit and integration tests in the default reactor;
 - Spotless for Java, POM and Markdown;

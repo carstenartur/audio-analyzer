@@ -67,7 +67,7 @@ See [Collaborative workflows](docs/features/collaborative-workflows.md) for the 
 
 Requirements:
 
-- Java 21 or newer;
+- Java 25 or newer;
 - the included Maven Wrapper;
 - Docker only for optional Testcontainers/Playwright integration scenarios.
 

@@ -33,12 +33,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      JAVA_VERSION: '21'
+      JAVA_VERSION: '25'
       E2E_LOG_DIR: workbench-screenshot-tests/target/collaboration-e2e-logs
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up JDK 21
+      - name: Set up JDK 25
         uses: actions/setup-java@v6
         with:
           distribution: temurin

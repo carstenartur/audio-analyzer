@@ -31,6 +31,7 @@ commons-codec:commons-codec
 commons-logging:commons-logging
 io.github.carstenartur:jgit-storage-hibernate-core
 io.github.carstenartur:jgit-storage-hibernate-search
+io.github.carstenartur:regelsuche-measurement-core
 io.micrometer:micrometer-commons
 io.micrometer:micrometer-observation
 io.smallrye:jandex

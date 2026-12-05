@@ -1,5 +1,6 @@
 package org.hammer.audio.experimental.acoustic.design;
 
+import de.regelsuche.measurement.IntegerMeasurementDesign;
 import java.io.IOException;
 import java.io.Writer;
 import java.util.ArrayList;
@@ -16,10 +17,6 @@ final class DelayTable {
     String label() {
       return "m" + a + "-m" + b;
     }
-  }
-
-  record Score(int gap, int aliasedPairs, int first, int second) {
-    // The first two indices realizing the minimum are retained as a witness.
   }
 
   DelayTable(DelayExperiment input, List<Vector2> points, List<Integer> microphones) {
@@ -47,8 +44,8 @@ final class DelayTable {
     }
   }
 
-  int columns() {
-    return pairs.size();
+  IntegerMeasurementDesign.Plan search(int maximumPairs, long remainingWork) {
+    return IntegerMeasurementDesign.search(readings, maximumPairs, remainingWork);
   }
 
   List<String> labels(int[] columns) {
@@ -68,28 +65,8 @@ final class DelayTable {
     return List.copyOf(values);
   }
 
-  Score score(int[] columns) {
-    int minimum = Integer.MAX_VALUE;
-    int aliases = 0;
-    int first = 0;
-    int second = 1;
-    for (int a = 0; a < readings.length; a++) {
-      for (int b = a + 1; b < readings.length; b++) {
-        int gap = 0;
-        for (int column : columns) {
-          gap = Math.max(gap, Math.abs(readings[a][column] - readings[b][column]));
-        }
-        if (gap == 0) {
-          aliases++;
-        }
-        if (gap < minimum) {
-          minimum = gap;
-          first = a;
-          second = b;
-        }
-      }
-    }
-    return new Score(minimum, aliases, first, second);
+  IntegerMeasurementDesign.Score score(int[] columns) {
+    return IntegerMeasurementDesign.score(readings, columns);
   }
 
   /**
