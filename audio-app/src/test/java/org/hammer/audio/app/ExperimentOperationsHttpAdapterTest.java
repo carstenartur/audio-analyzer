@@ -50,10 +50,10 @@ class ExperimentOperationsHttpAdapterTest {
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(
                       """
-          {"name":"Unavailable array","sourceMode":"LIVE","profileId":"rectangular-example",
-           "scenario":"single-source","recordingId":"","durationSeconds":1,"recordOutput":true,
-           "outputFilename":"capture.aarec"}
-          """))
+                      {"name":"Unavailable array","sourceMode":"LIVE","profileId":"rectangular-example",
+                       "scenario":"single-source","recordingId":"","durationSeconds":1,"recordOutput":true,
+                       "outputFilename":"capture.aarec"}
+                      """))
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.health.state").value("BLOCKED"))
           .andExpect(jsonPath("$.token").isString())

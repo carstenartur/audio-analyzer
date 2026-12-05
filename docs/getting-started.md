@@ -4,7 +4,7 @@ This guide is for audio-processing users who are comfortable running a Java proj
 
 ## What you need
 
-- Java 21 or newer;
+- Java 25 or newer;
 - the included Maven Wrapper (`mvnw` or `mvnw.cmd`);
 - a desktop environment for the Swing workbench;
 - a browser for the workflow workbench;

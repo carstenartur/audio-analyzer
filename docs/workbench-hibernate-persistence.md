@@ -26,7 +26,7 @@ set `JGIT_STORAGE_HIBERNATE_CONTRACT_MODE=candidate` and
 `JGIT_STORAGE_HIBERNATE_CANDIDATE_VERSION` before invoking the same script. Every declared storage
 module must resolve to that candidate; one matching artifact cannot hide another older module.
 
-The contract verifies and installs the application reactor with Java 21, runs the normal unit-test
+The contract verifies and installs the application reactor with Java 25, runs the normal unit-test
 selection without the PostgreSQL container scenarios, and skips the separate Failsafe integration
 phase. It saves the runtime dependency tree plus the complete resolved artifact list, and compares
 every resolved runtime coordinate against the reviewed application-owned list

@@ -298,18 +298,18 @@ class WorkflowSessionHttpAdapterTest {
     String revisionField =
         expectedRevision == null ? "" : "\"expectedRevision\":" + expectedRevision + ",";
     return """
-        {
-          "mode":"SHARED_SESSION_PERSONAL_UNDO",
-          "actor":%s,
-          %s
-          "operation":{
-            "type":"CreateNode",
-            "operationId":"%s",
-            "catalogType":"recording-input",
-            "nodeId":"node.input"
-          }
-        }
-        """
+    {
+      "mode":"SHARED_SESSION_PERSONAL_UNDO",
+      "actor":%s,
+      %s
+      "operation":{
+        "type":"CreateNode",
+        "operationId":"%s",
+        "catalogType":"recording-input",
+        "nodeId":"node.input"
+      }
+    }
+    """
         .formatted(OWNER_JSON, revisionField, operationId);
   }
 

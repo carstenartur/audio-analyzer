@@ -25,7 +25,7 @@ The browser tests reuse the same packaged application, HTTP/SSE adapters and pro
 
 ### Prepare a clean checkout
 
-Use Java 21+, a running Docker daemon accessible to Testcontainers, and the repository root as the
+Use Java 25+, a running Docker daemon accessible to Testcontainers, and the repository root as the
 working directory. Build the packaged application and install the test module's reactor dependencies:
 
 ```bash

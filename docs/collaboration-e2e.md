@@ -49,7 +49,7 @@ The collaboration aggregate and the versioned workflow-editor store are separate
 
 Prerequisites:
 
-- JDK 21;
+- JDK 25;
 - Maven;
 - Docker;
 - network access for Maven dependencies and the first Playwright browser installation.

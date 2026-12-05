@@ -18,7 +18,7 @@ jobs:
     name: Maven verification
     runs-on: ubuntu-latest
     env:
-      JAVA_VERSION: '21'
+      JAVA_VERSION: '25'
 
     steps:
       - uses: actions/checkout@v7
