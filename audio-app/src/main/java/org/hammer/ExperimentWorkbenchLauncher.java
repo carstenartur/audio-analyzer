@@ -8,12 +8,12 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.ServiceLoader;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import javax.sound.sampled.UnsupportedAudioFileException;
 import org.hammer.audio.experiment.document.ExperimentDocumentService;
-import org.hammer.audio.experimental.acoustic.design.AcousticMeasurementCli;
+import org.hammer.audio.plugin.HeadlessCommand;
 import org.hammer.audio.pluginhost.PluginManager;
 import org.hammer.audio.pluginhost.PluginRegistry;
 import org.hammer.audio.ui.theme.UiTheme;
@@ -31,9 +31,18 @@ public final class ExperimentWorkbenchLauncher {
   }
 
   /** Start the Swing workbench on the event-dispatch thread. */
-  public static void main(String[] args) throws IOException, UnsupportedAudioFileException {
+  public static void main(String[] args) throws IOException {
     if (args.length > 0 && "--measurement".equals(args[0])) {
-      AcousticMeasurementCli.run(Arrays.copyOfRange(args, 1, args.length), System.out);
+      HeadlessCommand command =
+          ServiceLoader.load(HeadlessCommand.class).stream()
+              .map(ServiceLoader.Provider::get)
+              .filter(plugin -> args[0].equals(plugin.flag()))
+              .findFirst()
+              .orElseThrow(
+                  () ->
+                      new IllegalStateException(
+                          "Missing measurement plugin on the runtime classpath"));
+      command.execute(Arrays.copyOfRange(args, 1, args.length), System.out);
       return;
     }
     EventQueue.invokeLater(

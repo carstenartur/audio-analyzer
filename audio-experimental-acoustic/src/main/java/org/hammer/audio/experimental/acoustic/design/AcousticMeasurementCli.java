@@ -8,9 +8,10 @@ import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.sound.sampled.UnsupportedAudioFileException;
+import org.hammer.audio.plugin.HeadlessCommand;
 
 /** Headless measurement commands shared with the desktop application's launcher. */
-public final class AcousticMeasurementCli {
+public final class AcousticMeasurementCli implements HeadlessCommand {
   private static final JsonMapper JSON =
       JsonMapper.builder()
           .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
@@ -21,8 +22,18 @@ public final class AcousticMeasurementCli {
               DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
           .build();
 
-  private AcousticMeasurementCli() {
-    // Static operations only.
+  @Override
+  public String flag() {
+    return "--measurement";
+  }
+
+  @Override
+  public void execute(String[] arguments, PrintStream output) throws IOException {
+    try {
+      run(arguments, output);
+    } catch (UnsupportedAudioFileException exception) {
+      throw new IOException("Unsupported audio marker file", exception);
+    }
   }
 
   /** Run a measurement command, with the command name as the first argument. */

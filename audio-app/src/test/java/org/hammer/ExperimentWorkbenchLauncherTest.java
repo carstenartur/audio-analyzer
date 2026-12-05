@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import org.hammer.audio.experimental.acoustic.design.AcousticMarker;
+import javax.sound.sampled.AudioSystem;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -16,7 +16,9 @@ class ExperimentWorkbenchLauncherTest {
     var wave = directory.resolve("event.wav");
     ExperimentWorkbenchLauncher.main(
         new String[] {"--measurement", "tone-write", "0_1", wave.toString()});
-    assertEquals("01", AcousticMarker.read(wave));
+    try (var signal = AudioSystem.getAudioInputStream(wave.toFile())) {
+      assertEquals(4800, signal.getFrameLength());
+    }
   }
 
   @Test
