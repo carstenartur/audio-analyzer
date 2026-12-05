@@ -84,7 +84,9 @@ public final class DelayMeasurementDesign {
     }
   }
 
-  private record Choice(List<Integer> layout, IntegerMeasurementDesign.Plan plan) {}
+  private record Choice(List<Integer> layout, IntegerMeasurementDesign.Plan plan) {
+    // The column indices in a shared plan belong to this physical microphone layout.
+  }
 
   /** Maximize the minimum gap, then minimize exact alias pairs, then minimize readout count. */
   public static Result analyze(DelayExperiment input) {
