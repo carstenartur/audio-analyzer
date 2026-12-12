@@ -153,17 +153,17 @@ public final class WorkflowApiExceptionHandler {
     return switch (code) {
       case SESSION_NOT_FOUND, UNDO_TARGET_NOT_FOUND, REDO_TARGET_NOT_FOUND -> HttpStatus.NOT_FOUND;
       case SESSION_ALREADY_EXISTS,
-              PRIVATE_WORKSPACE_ACCESS_DENIED,
-              ACTOR_METADATA_MISMATCH,
-              ACTOR_NOT_JOINED,
-              SESSION_MODE_MISMATCH,
-              SESSION_CLOSE_FORBIDDEN,
-              DUPLICATE_OPERATION_ID,
-              OPERATION_NOT_UNDOABLE,
-              UNDO_PREVIEW_STALE,
-              UNDO_CONFLICT,
-              REDO_TARGET_INVALID,
-              REDO_ALREADY_APPLIED ->
+          PRIVATE_WORKSPACE_ACCESS_DENIED,
+          ACTOR_METADATA_MISMATCH,
+          ACTOR_NOT_JOINED,
+          SESSION_MODE_MISMATCH,
+          SESSION_CLOSE_FORBIDDEN,
+          DUPLICATE_OPERATION_ID,
+          OPERATION_NOT_UNDOABLE,
+          UNDO_PREVIEW_STALE,
+          UNDO_CONFLICT,
+          REDO_TARGET_INVALID,
+          REDO_ALREADY_APPLIED ->
           HttpStatus.CONFLICT;
       case INVALID_OPERATION_AUTHOR, UNDO_TARGET_REQUIRED, UNDO_PREVIEW_REQUIRED ->
           HttpStatus.BAD_REQUEST;

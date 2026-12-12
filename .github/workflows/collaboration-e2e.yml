@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/collaboration-e2e.yml'
+      - '.github/actions/cache-maven/**'
       - 'pom.xml'
       - 'audio-core/**'
       - 'audio-web-editor/**'
@@ -15,6 +16,7 @@ on:
       - master
     paths:
       - '.github/workflows/collaboration-e2e.yml'
+      - '.github/actions/cache-maven/**'
       - 'pom.xml'
       - 'audio-core/**'
       - 'audio-web-editor/**'
@@ -33,17 +35,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      JAVA_VERSION: '21'
+      JAVA_VERSION: '25'
       E2E_LOG_DIR: workbench-screenshot-tests/target/collaboration-e2e-logs
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up JDK 21
+      - name: Set up JDK 25
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
-          cache: maven
+          cache-jdk: true
+
+      - name: Cache Maven dependencies
+        uses: ./.github/actions/cache-maven
+        with:
+          purpose: collaboration
 
       - name: Prepare diagnostic log directory
         run: mkdir -p "$E2E_LOG_DIR"
@@ -52,7 +59,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          mvn -B -Pscreenshot-tests -DskipTests install \
+          ./mvnw -B -Pscreenshot-tests -DskipTests install \
             -pl workbench-screenshot-tests -am \
             2>&1 | tee "$E2E_LOG_DIR/build.log"
 
@@ -60,7 +67,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          mvn -B -Pscreenshot-tests -pl workbench-screenshot-tests \
+          ./mvnw -B -Pscreenshot-tests -pl workbench-screenshot-tests \
             org.codehaus.mojo:exec-maven-plugin:3.5.0:java \
             -Dexec.mainClass=com.microsoft.playwright.CLI \
             -Dexec.classpathScope=test \
@@ -72,7 +79,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          mvn -B -Pscreenshot-tests -pl workbench-screenshot-tests \
+          ./mvnw -B -Pscreenshot-tests -pl workbench-screenshot-tests \
             -Dit.test=WorkbenchTwoBrowserCollaborationIT,WorkbenchWorkflowRunIT,WorkbenchWorkflowMergeIT,WorkbenchDurableRestartIT,WorkbenchIndexedHistorySearchIT verify \
             2>&1 | tee "$E2E_LOG_DIR/test.log"
 

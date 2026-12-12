@@ -77,7 +77,7 @@ public final class WorkbenchContainerFactory {
 
     StringBuilder dockerfile =
         new StringBuilder()
-            .append("FROM eclipse-temurin:21-jre-alpine\n")
+            .append("FROM eclipse-temurin:25-jre-alpine\n")
             .append("WORKDIR /app\n")
             .append("COPY app.jar /app/app.jar\n")
             .append("COPY lib /app/lib\n")

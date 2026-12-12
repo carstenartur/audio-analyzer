@@ -262,9 +262,9 @@ class ExperimentHealthHttpAdapterTest {
 
   private static String reviewedStartBody(String fingerprint) {
     return """
-        {"startCommandId":"command.reviewed","sourceKind":"LIVE_SESSION",
-         "sessionId":"private.session","expectedRevision":0,"expectedFingerprint":"%s"}
-        """
+    {"startCommandId":"command.reviewed","sourceKind":"LIVE_SESSION",
+     "sessionId":"private.session","expectedRevision":0,"expectedFingerprint":"%s"}
+    """
         .formatted(fingerprint);
   }
 

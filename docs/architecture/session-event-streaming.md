@@ -95,7 +95,7 @@ A semantic operation id is unique within a session.
 
 ## Slow and failed transports
 
-Every subscriber has a bounded queue and a dedicated Java 21 virtual dispatch thread. Publication to one session does not call `SseEmitter` on the semantic command thread.
+Every subscriber has a bounded queue and a dedicated virtual dispatch thread. Publication to one session does not call `SseEmitter` on the semantic command thread.
 
 A subscriber is removed when:
 

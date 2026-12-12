@@ -1,6 +1,6 @@
 # Audio Analyzer architecture
 
-Audio Analyzer is a layered Java 21 platform for signal inspection, reproducible audio experiments and versioned workflow design. It exposes two user surfaces—a Swing signal workbench and a browser-based workflow workbench—over framework-independent audio and workflow models.
+Audio Analyzer is a layered Java 25 platform for signal inspection, reproducible audio experiments and versioned workflow design. It exposes two user surfaces—a Swing signal workbench and a browser-based workflow workbench—over framework-independent audio and workflow models.
 
 The central rule is that UI, transport, persistence and experimental research code must not become the authority for stable audio or workflow semantics.
 

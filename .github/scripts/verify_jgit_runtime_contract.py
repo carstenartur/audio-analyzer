@@ -258,7 +258,7 @@ def main():
     (evidence / "application-jars.txt").write_text("\n".join(map(str, archives)) + "\n")
     smoke_packaged_application(packaged[0], evidence)
     (evidence / "result.json").write_text(json.dumps({
-        "consumer": "audio-analyzer", "mode": "candidate" if args.candidate else "baseline", "java": "21",
+        "consumer": "audio-analyzer", "mode": "candidate" if args.candidate else "baseline", "java": "25",
         "candidateVersion": args.candidate, "storageModules": expected,
         "runtimeDependencies": resolved, "packagedRuntime": "passed",
     }, indent=2) + "\n")

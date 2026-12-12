@@ -9,7 +9,7 @@ authors:
 repository-code: "https://github.com/carstenartur/audio-analyzer"
 url: "https://github.com/carstenartur/audio-analyzer"
 abstract: >-
-  Audio Analyzer is a Java 21 research and engineering platform for reproducible
+  Audio Analyzer is a Java 25 research and engineering platform for reproducible
   audio experimentation and versioned digital signal processing workflows. It
   combines desktop signal analysis, collaborative workflow editing, deterministic
   domain models, recording and replay, evidence export, semantic history and an

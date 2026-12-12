@@ -11,7 +11,7 @@ or programmatically via `DatasetWingbeatEvaluationWorkflow`.
 
 ## Prerequisites
 
-- Java 21+, Maven (or the repository wrapper), and a graphical desktop
+- Java 25+, Maven (or the repository wrapper), and a graphical desktop
 - A local copy of the HumBugDB export (see below)
 
 ## Obtaining the Dataset

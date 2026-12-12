@@ -4,7 +4,7 @@ This opt-in Maven module runs the packaged Spring Boot workbench through Testcon
 
 From a clean checkout, first build the packaged application/reactor dependencies and install the
 pinned Chromium runtime using the [complete setup procedure](../docs/workbench-screenshot-pipeline.md#prepare-a-clean-checkout).
-Java 21+ and a working Docker daemon are required. Then run the complete browser suite from the root:
+Java 25+ and a working Docker daemon are required. Then run the complete browser suite from the root:
 
 ```bash
 ./mvnw -B -Pscreenshot-tests -pl workbench-screenshot-tests -DupdateScreenshots=false verify

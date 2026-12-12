@@ -142,14 +142,14 @@ class WorkflowMergeHttpAdapterTest {
 
   private static String previewJson() {
     return """
-        {
-          "targetBranch":"main",
-          "remoteBranch":"feature",
-          "baseCommitId":"%s",
-          "localCommitId":"%s",
-          "remoteCommitId":"%s"
-        }
-        """
+    {
+      "targetBranch":"main",
+      "remoteBranch":"feature",
+      "baseCommitId":"%s",
+      "localCommitId":"%s",
+      "remoteCommitId":"%s"
+    }
+    """
         .formatted(BASE.value(), LOCAL.value(), REMOTE.value());
   }
 }

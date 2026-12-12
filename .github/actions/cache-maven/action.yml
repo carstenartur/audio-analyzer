@@ -1,0 +1,87 @@
+name: Cache Maven dependencies by build purpose
+description: Reuse compatible Maven caches without letting a partial job freeze another job's cache.
+
+inputs:
+  purpose:
+    description: CI build purpose that owns this dependency cache.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare Maven cache keys
+      id: keys
+      shell: bash
+      env:
+        MAVEN_CACHE_PURPOSE: ${{ inputs.purpose }}
+        MAVEN_WRAPPER_FINGERPRINT: ${{ hashFiles('**/.mvn/wrapper/maven-wrapper.properties') }}
+        MAVEN_DEPENDENCY_FINGERPRINT: ${{ hashFiles('**/pom.xml', '.mvn/**', '.github/workflows/*.yml', '.github/actions/cache-maven/action.yml') }}
+      run: |
+        node <<'NODE'
+        const fs = require('node:fs');
+        const os = require('node:os');
+        const path = require('node:path');
+        const purpose = process.env.MAVEN_CACHE_PURPOSE;
+        const purposes = new Set([
+          'verify', 'screenshots', 'collaboration', 'codeql',
+          'dependency-graph', 'desktop', 'runtime-contract'
+        ]);
+        if (!purposes.has(purpose)) throw new Error(`Unknown Maven cache purpose: ${purpose}`);
+        const wrapper = process.env.MAVEN_WRAPPER_FINGERPRINT;
+        const dependencies = process.env.MAVEN_DEPENDENCY_FINGERPRINT;
+        if (!wrapper || !dependencies) throw new Error('Maven cache inputs are missing');
+        const platform = `${process.env.RUNNER_OS}-${process.arch}`;
+        const legacy = `setup-java-${platform}-maven-`;
+        // A wrapper change also changes the Maven Resolver and its repository tracking format.
+        const family = `audio-maven-v2-${platform}-${wrapper}-`;
+        const ownPrefix = `${family}${purpose}-`;
+        const values = {
+          repository: path.join(os.homedir(), '.m2', 'repository'),
+          primary: `${ownPrefix}${dependencies}`,
+          own: ownPrefix,
+          seed: `${family}verify-`,
+          legacy,
+          wrapperPath: path.join(os.homedir(), '.m2', 'wrapper', 'dists'),
+          wrapperKey: `${legacy}wrapper-${wrapper}`
+        };
+        fs.appendFileSync(process.env.GITHUB_OUTPUT,
+          Object.entries(values).map(([key, value]) => `${key}=${value}\n`).join(''));
+        console.log(`Maven dependency cache purpose: ${purpose}`);
+        console.log(`Maven dependency cache key: ${values.primary}`);
+        NODE
+
+    # Match setup-java's exact absolute path and key to reuse existing wrapper archives.
+    - name: Cache the pinned Maven wrapper distribution
+      uses: actions/cache@v6
+      with:
+        path: ${{ steps.keys.outputs.wrapperPath }}
+        key: ${{ steps.keys.outputs.wrapperKey }}
+
+    # Each successful job saves only its own purpose. A small dependency graph cache
+    # cannot reserve the immutable key needed by verification or browser tests.
+    - name: Cache Maven dependencies
+      id: dependencies
+      uses: actions/cache@v6
+      with:
+        path: ${{ steps.keys.outputs.repository }}
+        key: ${{ steps.keys.outputs.primary }}
+        restore-keys: |
+          ${{ steps.keys.outputs.own }}
+          ${{ steps.keys.outputs.seed }}
+
+    # Search current and default branches for a purpose cache or verified seed before
+    # consulting legacy caches. A false cache-hit already means a prefix was restored;
+    # only an empty output is a miss. Never overlay a valid seed with a sparse legacy cache.
+    - name: Bootstrap dependencies from a legacy cache
+      if: steps.dependencies.outputs.cache-hit == ''
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ steps.keys.outputs.repository }}
+        key: ${{ steps.keys.outputs.legacy }}bootstrap
+        restore-keys: ${{ steps.keys.outputs.legacy }}
+
+    # Resolver 2 reads both legacy and URL-qualified origin records; using the pinned
+    # wrapper everywhere keeps those records usable without rewriting cache metadata.
+    - name: Report the Maven runtime
+      shell: bash
+      run: ./mvnw --version
