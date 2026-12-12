@@ -223,7 +223,10 @@ fi
 if [[ "$STATE" == tagged ]]; then
   gh release create "$TAG_NAME" --verify-tag --draft \
     --title "Audio Analyzer $RELEASE_VERSION" --generate-notes
-  RELEASE_ID=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG_NAME" --jq .id)
+  RELEASE_ID=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+    --jq ".[] | select(.tag_name == \"$TAG_NAME\" and .draft == true) | .id")
+  [[ "$RELEASE_ID" =~ ^[0-9]+$ ]] \
+    || die "Expected exactly one numeric ID for draft release $TAG_NAME"
   STATE=draft
 fi
 

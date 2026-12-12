@@ -15,7 +15,7 @@ abstract: >-
   domain models, recording and replay, evidence export, semantic history and an
   explicitly experimental acoustic-localization module.
 license: MIT
-version: "0.1.0-SNAPSHOT"
+version: "0.1.1-SNAPSHOT"
 keywords:
   - audio-analysis
   - digital-signal-processing
