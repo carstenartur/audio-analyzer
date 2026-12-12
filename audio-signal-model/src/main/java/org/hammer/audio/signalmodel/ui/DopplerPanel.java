@@ -130,8 +130,8 @@ public final class DopplerPanel extends JPanel implements AutoCloseable {
   public void clear(String message) {
     Objects.requireNonNull(message, "message");
     collector.reset(message + " · Doppler-Aufnahme zurückgesetzt.");
-    clearRequested.set(message);
     cancelWork();
+    clearRequested.set(message);
     playback.stop();
   }
 

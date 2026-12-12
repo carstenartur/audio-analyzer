@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
@@ -43,7 +44,8 @@ public final class SignalModelPanel extends JPanel implements AutoCloseable {
   private final transient AtomicBoolean resetRequested = new AtomicBoolean();
   private final transient AtomicBoolean closed = new AtomicBoolean();
   private final transient StableFormulaPresenter presenter = new StableFormulaPresenter();
-  private final transient ComparisonPlayback playback = new ComparisonPlayback();
+  private final transient ComparisonPlayback playback;
+  private final transient LongSupplier clock;
   private final JTabbedPane tabs = new JTabbedPane();
   private final JPanel controlSlot = new JPanel(new BorderLayout());
   private final JLabel sourceLine = new JLabel("Quelle: wartet auf Audio");
@@ -65,12 +67,19 @@ public final class SignalModelPanel extends JPanel implements AutoCloseable {
   private final JButton residual = listenButton(ComparisonClip.Track.RESIDUAL);
   private final Timer refreshTimer = new Timer(100, event -> refreshView());
   private transient SignalModelSnapshot displayed;
+  private boolean formulaUpdatePending;
   private long lastFormulaUpdate;
   private double formulaOriginSeconds;
 
   /** Creates an initially idle view. The host supplies data and optional experiment controls. */
   public SignalModelPanel() {
+    this(new ComparisonPlayback(), System::nanoTime);
+  }
+
+  SignalModelPanel(ComparisonPlayback playback, LongSupplier clock) {
     super(new BorderLayout(8, 8));
+    this.playback = Objects.requireNonNull(playback, "playback");
+    this.clock = Objects.requireNonNull(clock, "clock");
     setName("signal-model-panel");
     setPreferredSize(new Dimension(1080, 780));
     setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
@@ -268,15 +277,17 @@ public final class SignalModelPanel extends JPanel implements AutoCloseable {
       displayed = current;
       plot.display(current);
       renderMetrics(current);
-      if (lastFormulaUpdate == 0
-          || System.nanoTime() - lastFormulaUpdate >= FORMULA_INTERVAL_NANOS) {
-        renderFormula(current);
-      }
+      formulaUpdatePending = true;
       setListeningEnabled(true);
     }
     if (displayed != null) {
+      if (formulaUpdatePending
+          && (lastFormulaUpdate == 0
+              || clock.getAsLong() - lastFormulaUpdate >= FORMULA_INTERVAL_NANOS)) {
+        renderFormula(displayed);
+      }
       double ageMillis =
-          Math.max(0, (System.nanoTime() - displayed.capturedAtNanos()) / 1_000_000.0);
+          Math.max(0, (clock.getAsLong() - displayed.capturedAtNanos()) / 1_000_000.0);
       double start = displayed.firstFrameIndex() / displayed.sampleRate();
       double duration = displayed.sampleCount() / displayed.sampleRate();
       timeLine.setText(
@@ -318,11 +329,14 @@ public final class SignalModelPanel extends JPanel implements AutoCloseable {
     formula.setText(presentation.formula());
     parameterModel.setRows(presentation.rows());
     formulaOriginSeconds = presentation.originSeconds();
-    lastFormulaUpdate = System.nanoTime();
+    lastFormulaUpdate = clock.getAsLong();
+    formulaUpdatePending = false;
   }
 
   private void clearView() {
+    playback.stop();
     displayed = null;
+    formulaUpdatePending = false;
     freeze.setSelected(false);
     freeze.setText("Ausschnitt fixieren");
     presenter.reset();
