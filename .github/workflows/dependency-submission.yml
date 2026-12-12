@@ -7,6 +7,7 @@ on:
       - master
     paths:
       - '.github/workflows/dependency-submission.yml'
+      - '.github/actions/cache-maven/**'
       - 'pom.xml'
       - '**/pom.xml'
   pull_request:
@@ -14,6 +15,7 @@ on:
       - master
     paths:
       - '.github/workflows/dependency-submission.yml'
+      - '.github/actions/cache-maven/**'
       - 'pom.xml'
       - '**/pom.xml'
 
@@ -24,7 +26,7 @@ jobs:
   submit-maven:
     runs-on: ubuntu-latest
     env:
-      JAVA_VERSION: '21'
+      JAVA_VERSION: '25'
 
     steps:
       - name: Checkout repository
@@ -35,10 +37,15 @@ jobs:
         with:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: temurin
-          cache: maven
+          cache-jdk: true
+
+      - name: Cache Maven dependencies
+        uses: ./.github/actions/cache-maven
+        with:
+          purpose: dependency-graph
 
       - name: Validate dependency resolution
-        run: mvn -B validate --file pom.xml
+        run: ./mvnw -B validate --file pom.xml
 
       # The submission action performs this Maven operation internally, but only on pushes.
       # Running the same graph generation in pull requests keeps the technical part locally

@@ -73,9 +73,9 @@ class CollaborationIdentitySecurityTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-            {"sessionId":"protected","mode":"SHARED_SESSION_PERSONAL_UNDO",
-             "actor":{"actorId":"%s","userId":"administrator","displayName":"Forged"}}
-            """
+                    {"sessionId":"protected","mode":"SHARED_SESSION_PERSONAL_UNDO",
+                     "actor":{"actorId":"%s","userId":"administrator","displayName":"Forged"}}
+                    """
                         .formatted(ownerId)))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.owner.displayName").value("Pat"))
@@ -190,9 +190,9 @@ class CollaborationIdentitySecurityTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
                         """
-            {"actor":{"actorId":"%s"},"observedAt":"2999-01-01T00:00:00Z",
-            "attributes":{"selection":"node.1","secret":"hidden","role":"OWNER","cursor.x":"NaN"}}
-            """
+                        {"actor":{"actorId":"%s"},"observedAt":"2999-01-01T00:00:00Z",
+                        "attributes":{"selection":"node.1","secret":"hidden","role":"OWNER","cursor.x":"NaN"}}
+                        """
                             .formatted(ownerId)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.attributes.selection").value("node.1"))

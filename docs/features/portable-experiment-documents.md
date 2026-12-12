@@ -490,7 +490,7 @@ package, schema and algorithm versions remain independent.
 
 ## CLI
 
-Build the module and its dependencies with Java 21, then obtain its runtime classpath (Unix shell):
+Build the module and its dependencies with Java 25, then obtain its runtime classpath (Unix shell):
 
 ```bash
 mvn -B -pl audio-experiment-document -am install
@@ -559,7 +559,7 @@ local input and is never embedded into an exported setup.
 
 ## Desktop distribution
 
-The [desktop packaging guide](../../packaging/desktop/README.md) describes reproducible Java 21
+The [desktop packaging guide](../../packaging/desktop/README.md) describes reproducible Java 25
 `jpackage` app images and native `.audioexp` associations, icons, launcher behavior and smoke tests.
 The Linux packaging CI builds and extracts a real Debian package to verify the association, MIME
 handler, argument placeholder and icon without installing it. Windows/macOS packages must be built

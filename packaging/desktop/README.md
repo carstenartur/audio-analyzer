@@ -1,6 +1,6 @@
 # Desktop packages and experiment file association
 
-Build and verify the application with Java 21 before packaging:
+Build and verify the application with Java 25 before packaging:
 
 ```bash
 ./mvnw -B clean verify

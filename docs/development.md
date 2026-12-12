@@ -6,7 +6,7 @@ This guide explains how to build, run, test and document Audio Analyzer from a c
 
 Required for the normal build:
 
-- Java 21 or newer;
+- Java 25 or newer;
 - the included Maven Wrapper (`mvnw` / `mvnw.cmd`);
 - a shell capable of running the commands below.
 

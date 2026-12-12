@@ -31,30 +31,32 @@
   </modules>
 
   <properties>
-    <java.version>21</java.version>
+    <regelsuche.sdk.version>0.5.5-preview.2</regelsuche.sdk.version>
+    <regelsuche.sdk.repository>https://raw.githubusercontent.com/carstenartur/Regelsuche/f43e25ddb7141f2b0fd257b02e343622c894ad0c/maven/</regelsuche.sdk.repository>
+    <java.version>25</java.version>
     <maven.compiler.release>${java.version}</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     <project.build.outputTimestamp>2026-07-25T08:06:56Z</project.build.outputTimestamp>
 
     <junit.version>6.1.3</junit.version>
-    <mockito.version>5.24.0</mockito.version>
-    <flatlaf.version>3.7.2</flatlaf.version>
+    <mockito.version>5.25.0</mockito.version>
+    <flatlaf.version>3.8</flatlaf.version>
     <jackson.version>2.23.0</jackson.version>
     <jgit.version>7.8.1.202611041320-r</jgit.version>
-    <hibernate.version>7.4.14.Final</hibernate.version>
+    <hibernate.version>7.4.17.Final</hibernate.version>
     <jgit-storage-hibernate.version>0.12.2</jgit-storage-hibernate.version>
     <spring-boot.version>4.2.0</spring-boot.version>
 
     <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
     <maven-jar-plugin.version>3.5.1</maven-jar-plugin.version>
     <maven-resources-plugin.version>3.5.0</maven-resources-plugin.version>
-    <maven-surefire-plugin.version>3.6.0</maven-surefire-plugin.version>
+    <maven-surefire-plugin.version>3.6.1</maven-surefire-plugin.version>
     <maven-clean-plugin.version>3.5.0</maven-clean-plugin.version>
     <maven-install-plugin.version>3.2.0</maven-install-plugin.version>
     <maven-deploy-plugin.version>3.2.0</maven-deploy-plugin.version>
     <maven-site-plugin.version>3.22.0</maven-site-plugin.version>
-    <jacoco-maven-plugin.version>0.8.15</jacoco-maven-plugin.version>
+    <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
     <maven-checkstyle-plugin.version>3.6.0</maven-checkstyle-plugin.version>
     <spotbugs-maven-plugin.version>4.10.5.0</spotbugs-maven-plugin.version>
     <maven-pmd-plugin.version>3.28.0</maven-pmd-plugin.version>
@@ -65,6 +67,11 @@
 
   <dependencyManagement>
     <dependencies>
+      <dependency>
+        <groupId>io.github.carstenartur</groupId>
+        <artifactId>regelsuche-optimization-sdk</artifactId>
+        <version>${regelsuche.sdk.version}</version>
+      </dependency>
       <dependency>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-dependencies</artifactId>
@@ -178,7 +185,7 @@
             <configuration>
               <rules>
                 <requireJavaVersion>
-                  <version>[21,)</version>
+                  <version>[${java.version},)</version>
                 </requireJavaVersion>
               </rules>
               <fail>true</fail>
@@ -197,7 +204,7 @@
               <include>src/test/java/**/*.java</include>
             </includes>
             <googleJavaFormat>
-              <version>1.19.2</version>
+              <version>1.30.0</version>
               <style>GOOGLE</style>
               <reflowLongStrings>true</reflowLongStrings>
             </googleJavaFormat>

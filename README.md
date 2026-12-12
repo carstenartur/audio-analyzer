@@ -67,7 +67,7 @@ See [Collaborative workflows](docs/features/collaborative-workflows.md) for the 
 
 Requirements:
 
-- Java 21 or newer;
+- Java 25 or newer;
 - the included Maven Wrapper;
 - Docker only for optional Testcontainers/Playwright integration scenarios.
 
@@ -84,6 +84,8 @@ DESKTOP_JAR=$(find audio-app/target -maxdepth 1 -type f \
   -name 'audio-app-*.jar' ! -name '*-workbench.jar' -print -quit)
 java -jar "$DESKTOP_JAR"
 ```
+
+The same desktop jar supports [headless microphone layout search and acoustic event markers](docs/measurement-design.md).
 
 Run the web workflow workbench:
 

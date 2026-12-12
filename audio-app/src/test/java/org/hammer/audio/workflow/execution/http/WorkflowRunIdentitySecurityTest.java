@@ -243,8 +243,8 @@ class WorkflowRunIdentitySecurityTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-        {"startCommandId":"command.stored","sourceKind":"STORED_COMMIT","commitId":"commit.public"}
-        """))
+                    {"startCommandId":"command.stored","sourceKind":"STORED_COMMIT","commitId":"commit.public"}
+                    """))
         .andExpect(status().isAccepted());
     String runId = runs.runs().getFirst().runId();
     mvc.perform(get("/workflow/runs/{runId}/result", runId)).andExpect(status().isOk());
@@ -283,8 +283,8 @@ class WorkflowRunIdentitySecurityTest {
 
   private static String startBody(String commandId, String sessionId) {
     return """
-        {"startCommandId":"%s","sourceKind":"LIVE_SESSION","sessionId":"%s","expectedRevision":0}
-        """
+    {"startCommandId":"%s","sourceKind":"LIVE_SESSION","sessionId":"%s","expectedRevision":0}
+    """
         .formatted(commandId, sessionId);
   }
 
