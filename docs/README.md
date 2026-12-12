@@ -11,6 +11,7 @@ Audio Analyzer is both an audio-processing workbench and a platform for reproduc
 - [Feature guides](features/README.md) — focused guides for signal inspection, recording, comparison and collaborative workflows.
 - [Collaborative workflows](features/collaborative-workflows.md) — create sessions, edit a shared graph and use semantic undo/redo safely.
 - [Experimental acoustic localization](plugins/acoustic-localization.md) — research capabilities, evidence and current physical limitations.
+- [Live signal formula and listening comparison](features/signal-model.md) — stable tonal formulas, aligned residuals and the conditional Doppler pass-by experiment.
 
 ## Reproduce and compare audio work
 

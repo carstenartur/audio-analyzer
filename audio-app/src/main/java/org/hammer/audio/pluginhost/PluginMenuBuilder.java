@@ -3,6 +3,8 @@ package org.hammer.audio.pluginhost;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.Frame;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.util.List;
 import java.util.Objects;
 import java.util.logging.Level;
@@ -18,6 +20,7 @@ import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import javax.swing.WindowConstants;
 import org.hammer.audio.plugin.AudioAnalyzerPlugin;
+import org.hammer.audio.plugin.LiveAnalysisContribution;
 import org.hammer.audio.plugin.MenuContribution;
 import org.hammer.audio.plugin.PluginDescriptor;
 import org.hammer.audio.plugin.ViewContribution;
@@ -108,6 +111,9 @@ public final class PluginMenuBuilder {
     for (ViewContribution view : plugin.viewContributions()) {
       submenu.add(buildViewItem(parent, d, view));
     }
+    for (LiveAnalysisContribution analysis : plugin.liveAnalysisContributions()) {
+      submenu.add(buildLiveAnalysisItem(parent, d, analysis));
+    }
     for (MenuContribution menu : plugin.menuContributions()) {
       submenu.add(buildMenuItem(menu));
     }
@@ -159,6 +165,51 @@ public final class PluginMenuBuilder {
                   }
                 }));
     return item;
+  }
+
+  private JMenuItem buildLiveAnalysisItem(
+      Frame parent, PluginDescriptor descriptor, LiveAnalysisContribution contribution) {
+    JMenuItem item = new JMenuItem("Open: " + contribution.title());
+    item.addActionListener(e -> openLiveAnalysis(parent, descriptor, contribution));
+    return item;
+  }
+
+  // A successfully opened dialog owns the session until windowClosed; failed construction closes
+  // it immediately. A local try-with-resources would stop analysis as soon as the dialog opens.
+  @SuppressWarnings("PMD.CloseResource")
+  private void openLiveAnalysis(
+      Frame parent, PluginDescriptor descriptor, LiveAnalysisContribution contribution) {
+    HostedAnalysisSession session = null;
+    try {
+      session = HostedAnalysisSession.open(contribution);
+      HostedAnalysisSession ownedSession = session;
+      JDialog dialog = new JDialog(parent, descriptor.name() + " - " + contribution.title(), false);
+      dialog.getContentPane().add(session.component(), BorderLayout.CENTER);
+      dialog.addWindowListener(
+          new WindowAdapter() {
+            @Override
+            public void windowClosed(WindowEvent event) {
+              ownedSession.close();
+            }
+          });
+      dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+      dialog.setSize(new Dimension(1000, 700));
+      dialog.setLocationRelativeTo(parent);
+      dialog.setVisible(true);
+    } catch (RuntimeException exception) {
+      if (session != null) {
+        session.close();
+      }
+      LOGGER.log(
+          Level.WARNING,
+          "Plugin live analysis " + descriptor.id() + "/" + contribution.id() + " failed",
+          exception);
+      JOptionPane.showMessageDialog(
+          parent,
+          "Plugin analysis failed: " + exception.getMessage(),
+          descriptor.name(),
+          JOptionPane.ERROR_MESSAGE);
+    }
   }
 
   private void showDescriptorDialog(Frame parent, PluginDescriptor d) {

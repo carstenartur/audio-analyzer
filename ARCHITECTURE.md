@@ -66,9 +66,10 @@ audio-dsp                   -> audio-core
 audio-plugin-api            stable host contracts; no audio-* dependencies
 audio-experiment-document   -> audio-core, audio-plugin-api; portable document codec and lifecycle
 audio-experimental-acoustic -> stable audio modules + audio-plugin-api
+audio-signal-model          -> audio-dsp, audio-plugin-api, Regelsuche Discovery SDK
 audio-web-editor            React/TypeScript source and packaged static assets
 audio-app                   -> stable modules; Swing host and Spring Boot workbench
-                               runtime: optional experimental plugin
+                               runtime: optional analysis and research plugins
 ```
 
 The opt-in `workbench-screenshot-tests` module is added only by the `screenshot-tests` Maven profile. It exercises the packaged product with Testcontainers and Java Playwright without adding Docker to the normal reactor.
@@ -82,6 +83,7 @@ The opt-in `workbench-screenshot-tests` module is added only by the `screenshot-
 - `audio-plugin-api` owns stable host-facing extension contracts.
 - `audio-experiment-document` owns portable setup validation, canonical hashes, plugin migrations and document sessions.
 - `audio-experimental-acoustic` owns localization, dataset, simulation and tracking research.
+- `audio-signal-model` owns bounded tonal modelling, stable formula presentation, matched listening comparisons and the conditional Doppler pass-by experiment.
 - `audio-web-editor` owns the maintained React Flow client and reproducible production assets.
 - `audio-app` owns Swing rendering, JavaSound/demo wiring, Spring HTTP/SSE adapters, persistence integration, exports and plugin hosting.
 
@@ -221,6 +223,7 @@ See [`docs/workbench-hibernate-persistence.md`](docs/workbench-hibernate-persist
 A plugin may contribute:
 
 - analyses and demo signals;
+- managed live analysis sessions with source-generation and frame-continuity metadata;
 - signal sources and experiments;
 - processing pipelines and snapshot streams;
 - visualization descriptions;
@@ -229,6 +232,13 @@ A plugin may contribute:
 - exports, menu actions and optional Swing views.
 
 The host loads each plugin independently so one invalid provider does not prevent other plugins from loading.
+
+Live analysis receives normalized channel blocks through a bounded host queue. The
+plugin owns its numerical worker and returns a closable Swing session. Source
+changes and missing blocks are explicit; closing the view also closes the host's
+subscription scope. The signal-model plugin keeps only its newest pending window,
+and source resets invalidate any in-flight result. Neither capture nor stable DSP
+code imports the concrete plugin or the Regelsuche fitting implementation.
 
 See [`docs/development/plugin-development.md`](docs/development/plugin-development.md).
 

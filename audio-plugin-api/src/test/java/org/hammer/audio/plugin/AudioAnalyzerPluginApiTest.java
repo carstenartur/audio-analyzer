@@ -45,6 +45,7 @@ class AudioAnalyzerPluginApiTest {
     AudioAnalyzerPlugin plugin = () -> new PluginDescriptor("x", "X", "1", "desc", null, false);
     assertTrue(plugin.analysisContributions().isEmpty());
     assertTrue(plugin.viewContributions().isEmpty());
+    assertTrue(plugin.liveAnalysisContributions().isEmpty());
     assertTrue(plugin.menuContributions().isEmpty());
     assertTrue(plugin.demoSignalContributions().isEmpty());
     assertTrue(plugin.signalSourceContributions().isEmpty());

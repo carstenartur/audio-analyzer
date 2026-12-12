@@ -38,6 +38,14 @@ public interface AudioAnalyzerPlugin {
   }
 
   /**
+   * Returns executable live-analysis views. The host supplies the active audio stream and closes
+   * each session when its view is disposed. Opening a view must not run a blocking analysis.
+   */
+  default List<LiveAnalysisContribution> liveAnalysisContributions() {
+    return List.of();
+  }
+
+  /**
    * Returns menu contributions provided by this plugin (named actions to be exposed in a Plugins
    * menu). Default: empty.
    */
