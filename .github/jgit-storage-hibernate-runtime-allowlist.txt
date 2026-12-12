@@ -2,7 +2,7 @@
 # Storage: jgit-storage-hibernate Core and Search, with the Lucene backend.
 # Databases: H2 for local use and PostgreSQL for deployed persistence.
 # Host: Spring MVC/JDBC/Validation, Flyway, FlatLaf, and document validation.
-# Measurement planning: Regelsuche Optimization SDK with its published runtime modules.
+# Measurement planning and signal models: Regelsuche Optimization and Discovery SDKs.
 # This is a contract allowlist, not generated build output: review new entries.
 # Test/benchmark artifacts are rejected independently even when listed here.
 # The packager also intentionally embeds spring-boot-jarmode-tools.
@@ -13,6 +13,7 @@ audioin:audio-experiment-document
 audioin:audio-experimental-acoustic
 audioin:audio-geometry
 audioin:audio-plugin-api
+audioin:audio-signal-model
 audioin:audio-web-editor
 ch.qos.logback:logback-classic
 ch.qos.logback:logback-core
@@ -34,11 +35,15 @@ commons-logging:commons-logging
 io.github.carstenartur:jgit-storage-hibernate-core
 io.github.carstenartur:jgit-storage-hibernate-search
 io.github.carstenartur:regelsuche-core
+io.github.carstenartur:regelsuche-discovery
+io.github.carstenartur:regelsuche-discovery-sdk
 io.github.carstenartur:regelsuche-egraph
+io.github.carstenartur:regelsuche-extension-api
 io.github.carstenartur:regelsuche-math-algorithms
 io.github.carstenartur:regelsuche-measurement-core
 io.github.carstenartur:regelsuche-optimization-sdk
 io.github.carstenartur:regelsuche-search
+io.github.carstenartur:regelsuche-solver-ir
 io.github.carstenartur:regelsuche-validation
 io.micrometer:micrometer-commons
 io.micrometer:micrometer-observation

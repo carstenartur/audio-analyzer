@@ -33,6 +33,7 @@ The desktop and web workbenches share deterministic Java domain models rather th
 | Undo safely                   | Personal or explicit shared semantic undo/redo with previews, blockers and durable history         |
 | Merge workflow versions       | Exact base/local/remote checkpoints, typed conflicts and validated merge commits                   |
 | Inspect a signal              | Waveform, phase, spectrum, spectrogram, RMS/peak measurements and diagnostic findings              |
+| Explain a tonal signal        | Live Regelsuche formula, stable parameters, aligned original/model/residual plots and listening    |
 | Preserve evidence             | Verified `.aarec` recordings, CSV/PNG exports, evidence bundles and versioned workflow checkpoints |
 | Exchange an experiment setup  | Versioned `.audioexp` documents with plugin sections, migrations and explicit local bindings       |
 | Explore localization research | Simulated microphone arrays, TDOA, beamforming, tracking and HumBugDB-oriented experiments         |
@@ -146,6 +147,13 @@ The production-packaged client is exercised with two isolated Chromium contexts.
 
 The acoustic-localization plugin contains research-grade simulation, calibration-event estimation, TDOA correction, beamforming, tracking, wingbeat features and dataset-oriented classification baselines. It exposes synchronization mode, trust status and timing-error evidence in snapshots and exports. Real microphone-array localization still requires measured geometry and validated calibration; automatic beacon detection, cycle-slip repair and continuous resampling are not claimed.
 
+The bundled signal-model plugin fits locally stationary tones through Regelsuche,
+shows a stable formula and compares the original, model and residual by plotting
+and listening. Its Doppler pass-by example includes a complete synthetic PCM
+experiment and conditional single-microphone speed fitting. It requires a stable
+emitted tone and suitable passage coverage; it is not a validated roadside
+speed instrument. See the [signal-model walkthrough](docs/features/signal-model.md).
+
 The project deliberately keeps experimental claims separate from stable platform guarantees.
 
 ## Documentation
@@ -156,6 +164,7 @@ Start with the task that matches your goal:
 - [Getting started](docs/getting-started.md) — build, launch and first signal/workflow experiment.
 - [Feature guides](docs/features/README.md) — signal inspection, recording, comparison and collaborative workflows.
 - [Microphone experiments](docs/features/microphone-experiments.md) — simulation, live setup, replay, recovery and evidence export.
+- [Live signal formula](docs/features/signal-model.md) — stable formula, waveform residuals, fair listening comparison and Doppler example.
 - [Experiment readiness and runtime health](docs/features/experiment-health.md) — exact configuration checks, warnings and complete/incomplete results.
 - [Portable experiment documents](docs/features/portable-experiment-documents.md) — desktop and browser open/save procedures and their supported scopes.
 - [Collaborative workflows](docs/features/collaborative-workflows.md) — sessions, revision safety and semantic undo/redo.
@@ -177,6 +186,7 @@ audio-dsp                   decoding, DSP, analysis, diagnosis and recording
 audio-plugin-api            stable host-facing plugin contracts
 audio-experiment-document   portable setup format, validation, migrations and CLI
 audio-experimental-acoustic optional localization and dataset research plugin
+audio-signal-model          optional Regelsuche signal formula and Doppler research plugin
 audio-web-editor            React Flow source and reproducible production assets
 audio-app                   Swing UI, Spring Boot workbench, persistence and plugin host
 ```

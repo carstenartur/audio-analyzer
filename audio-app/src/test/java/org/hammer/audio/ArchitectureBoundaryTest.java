@@ -16,6 +16,10 @@ class ArchitectureBoundaryTest {
   private static final Path REPOSITORY_ROOT = Path.of("..").toAbsolutePath().normalize();
   private static final List<String> STABLE_MODULES =
       List.of("audio-core", "audio-geometry", "audio-acquisition", "audio-dsp");
+  private static final List<String> CONCRETE_PLUGIN_MODULES =
+      List.of("audio-experimental-acoustic", "audio-signal-model");
+  private static final List<String> CONCRETE_PLUGIN_PACKAGES =
+      List.of("org.hammer.audio.experimental.", "org.hammer.audio.signalmodel.");
 
   /**
    * Matches any import (including {@code import static}) from {@code org.hammer.*} that is not
@@ -25,7 +29,7 @@ class ArchitectureBoundaryTest {
       "import (static )?org\\.hammer\\.(?!audio\\.).*";
 
   @Test
-  void stableAudioPackagesDoNotDependOnExperimentalPackages() throws IOException {
+  void stableAudioPackagesDoNotDependOnConcretePluginPackages() throws IOException {
     List<String> violations = new ArrayList<>();
     for (String module : STABLE_MODULES) {
       try (Stream<Path> files = Files.walk(mainJava(module))) {
@@ -36,7 +40,7 @@ class ArchitectureBoundaryTest {
                     importLines(path).stream()
                         .forEach(
                             line -> {
-                              if (line.contains("import org.hammer.audio.experimental.")) {
+                              if (isConcretePluginImport(line)) {
                                 violations.add(path + ": " + line.trim());
                               }
                             }));
@@ -76,6 +80,7 @@ class ArchitectureBoundaryTest {
       String pom = Files.readString(REPOSITORY_ROOT.resolve(module).resolve("pom.xml"));
       if (pom.contains("<artifactId>audio-app</artifactId>")
           || pom.contains("<artifactId>audio-experimental-acoustic</artifactId>")
+          || pom.contains("<artifactId>audio-signal-model</artifactId>")
           || pom.contains("<artifactId>audio-plugin-api</artifactId>")) {
         violations.add(module + " must not depend on app, plugin-api or concrete plugin modules");
       }
@@ -83,18 +88,19 @@ class ArchitectureBoundaryTest {
     String appPom = Files.readString(REPOSITORY_ROOT.resolve("audio-app/pom.xml"));
     // The host application may pull in a concrete plugin JAR only at runtime scope so the
     // ServiceLoader can discover it; it must never compile against plugin code.
-    if (compileScopeDependencies(appPom).contains("audio-experimental-acoustic")) {
-      violations.add(
-          "audio-app must not have a compile-scope dependency on audio-experimental-acoustic");
-    }
-    String experimentalPom =
-        Files.readString(REPOSITORY_ROOT.resolve("audio-experimental-acoustic/pom.xml"));
-    Set<String> allowedExperimentalDeps =
+    Set<String> nonRuntimeAppDeps = nonRuntimeScopeDependencies(appPom);
+    Set<String> allowedPluginDeps =
         Set.of(
             "audio-core", "audio-geometry", "audio-acquisition", "audio-dsp", "audio-plugin-api");
-    for (String artifactId : dependencyArtifactIds(experimentalPom)) {
-      if (artifactId.startsWith("audio-") && !allowedExperimentalDeps.contains(artifactId)) {
-        violations.add("audio-experimental-acoustic has non-stable dependency: " + artifactId);
+    for (String plugin : CONCRETE_PLUGIN_MODULES) {
+      if (nonRuntimeAppDeps.contains(plugin)) {
+        violations.add("audio-app may depend on " + plugin + " only at runtime scope");
+      }
+      String pluginPom = Files.readString(REPOSITORY_ROOT.resolve(plugin).resolve("pom.xml"));
+      for (String artifactId : dependencyArtifactIds(pluginPom)) {
+        if (artifactId.startsWith("audio-") && !allowedPluginDeps.contains(artifactId)) {
+          violations.add(plugin + " has non-stable dependency: " + artifactId);
+        }
       }
     }
     String pluginApiPom = Files.readString(REPOSITORY_ROOT.resolve("audio-plugin-api/pom.xml"));
@@ -118,9 +124,7 @@ class ArchitectureBoundaryTest {
                       .forEach(
                           line -> {
                             String trimmed = line.trim();
-                            if (trimmed.startsWith("import org.hammer.audio.experimental.")
-                                || trimmed.startsWith(
-                                    "import static org.hammer.audio.experimental.")) {
+                            if (isConcretePluginImport(trimmed)) {
                               violations.add(path + ": " + trimmed);
                             }
                           }));
@@ -140,9 +144,7 @@ class ArchitectureBoundaryTest {
                       .forEach(
                           line -> {
                             String trimmed = line.trim();
-                            if (trimmed.startsWith("import org.hammer.audio.experimental.")
-                                || trimmed.startsWith(
-                                    "import static org.hammer.audio.experimental.")
+                            if (isConcretePluginImport(trimmed)
                                 || trimmed.startsWith("import org.hammer.audio.pluginhost.")
                                 || trimmed.startsWith("import static org.hammer.audio.pluginhost.")
                                 || trimmed.matches(NON_AUDIO_HAMMER_IMPORT_REGEX)) {
@@ -276,8 +278,17 @@ class ArchitectureBoundaryTest {
     assertNoViolations(violations);
   }
 
-  private static Set<String> compileScopeDependencies(String pom) {
-    Set<String> compileDeps = new java.util.LinkedHashSet<>();
+  private static boolean isConcretePluginImport(String line) {
+    String trimmed = line.trim();
+    return CONCRETE_PLUGIN_PACKAGES.stream()
+        .anyMatch(
+            name ->
+                trimmed.startsWith("import " + name)
+                    || trimmed.startsWith("import static " + name));
+  }
+
+  private static Set<String> nonRuntimeScopeDependencies(String pom) {
+    Set<String> nonRuntimeDeps = new java.util.LinkedHashSet<>();
     boolean inDependency = false;
     String artifactId = null;
     String scope = null;
@@ -288,8 +299,8 @@ class ArchitectureBoundaryTest {
         artifactId = null;
         scope = null;
       } else if ("</dependency>".equals(trimmed)) {
-        if (inDependency && artifactId != null && (scope == null || "compile".equals(scope))) {
-          compileDeps.add(artifactId);
+        if (inDependency && artifactId != null && !"runtime".equals(scope)) {
+          nonRuntimeDeps.add(artifactId);
         }
         inDependency = false;
       } else if (inDependency
@@ -300,7 +311,7 @@ class ArchitectureBoundaryTest {
         scope = trimmed.replace("<scope>", "").replace("</scope>", "");
       }
     }
-    return compileDeps;
+    return nonRuntimeDeps;
   }
 
   private static Path mainJava(String module) {

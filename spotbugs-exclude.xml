@@ -16,6 +16,49 @@
 -->
 
 <FindBugsFilter>
+  <!-- These two host boundaries catch only to release partially constructed subscriptions or
+       sessions, then preserve the original concrete exception type and cause. They do not create
+       or deliberately expose a generic RuntimeException; wrapping would change factory failures. -->
+  <Match>
+    <Class name="org.hammer.audio.pluginhost.DesktopPluginRuntimeContext"/>
+    <Method name="subscribeAudio"/>
+    <Bug pattern="THROWS_METHOD_THROWS_RUNTIMEEXCEPTION"/>
+  </Match>
+  <Match>
+    <Class name="org.hammer.audio.pluginhost.HostedAnalysisSession"/>
+    <Method name="open"/>
+    <Bug pattern="THROWS_METHOD_THROWS_RUNTIMEEXCEPTION"/>
+  </Match>
+  <!-- pending is an ArrayBlockingQueue exposed through BlockingQueue: poll and clear are safe
+       across the delivery/close threads. Queue operations must not share an outer lock across
+       timed poll, which would block source transitions. Generation/closed checks guard delivery. -->
+  <Match>
+    <Class name="org.hammer.audio.pluginhost.DesktopPluginRuntimeContext$CaptureSubscription"/>
+    <Or>
+      <Method name="close"/>
+      <Method name="deliver"/>
+    </Or>
+    <Field name="pending"/>
+    <Bug pattern="AT_UNSAFE_RESOURCE_ACCESS_IN_THREAD"/>
+  </Match>
+  <!-- A live analysis session is the factory and lifecycle owner of this exact Swing component.
+       Returning a copy would violate PluginAnalysisSession.component() and detach its controls. -->
+  <Match>
+    <Class name="org.hammer.audio.signalmodel.SignalModelSession"/>
+    <Method name="component"/>
+    <Bug pattern="EI_EXPOSE_REP"/>
+  </Match>
+  <!-- These live views are reconstructed through their session factory. They are never restored
+       with Java serialization; workers, atomics and presentation state intentionally stay transient. -->
+  <Match>
+    <Or>
+      <Class name="org.hammer.audio.signalmodel.ui.SignalModelPanel"/>
+      <Class name="org.hammer.audio.signalmodel.ui.SignalModelPanel$ParameterTableModel"/>
+      <Class name="org.hammer.audio.signalmodel.ui.DopplerPanel"/>
+      <Class name="org.hammer.audio.signalmodel.ui.DopplerTracePlot"/>
+    </Or>
+    <Bug pattern="SE_TRANSIENT_FIELD_NOT_RESTORED"/>
+  </Match>
   <!-- These views are constructed with live application services; they do not copy or serialize
        that shared service graph. Only their immutable status DTOs are exported as evidence. -->
   <Match>
