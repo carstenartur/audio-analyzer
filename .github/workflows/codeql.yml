@@ -45,7 +45,12 @@ jobs:
       with:
         java-version: '25'
         distribution: 'temurin'
-        cache: maven
+        cache-jdk: true
+
+    - name: Cache Maven dependencies
+      uses: ./.github/actions/cache-maven
+      with:
+        purpose: codeql
 
     # Initializes the CodeQL tools for scanning.
     - name: Initialize CodeQL

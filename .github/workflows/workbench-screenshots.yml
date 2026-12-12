@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/workbench-screenshots.yml'
+      - '.github/actions/cache-maven/**'
       - 'pom.xml'
       - 'audio-web-editor/**'
       - 'audio-app/**'
@@ -15,6 +16,7 @@ on:
       - master
     paths:
       - '.github/workflows/workbench-screenshots.yml'
+      - '.github/actions/cache-maven/**'
       - 'pom.xml'
       - 'audio-web-editor/**'
       - 'audio-app/**'
@@ -42,16 +44,21 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
-          cache: maven
+          cache-jdk: true
+
+      - name: Cache Maven dependencies
+        uses: ./.github/actions/cache-maven
+        with:
+          purpose: screenshots
 
       - name: Build packaged application and screenshot-test reactor
         run: >-
-          mvn -B -Pscreenshot-tests -DskipTests install
+          ./mvnw -B -Pscreenshot-tests -DskipTests install
           -pl workbench-screenshot-tests -am
 
       - name: Install Playwright Chromium
         run: >-
-          mvn -B -Pscreenshot-tests -pl workbench-screenshot-tests
+          ./mvnw -B -Pscreenshot-tests -pl workbench-screenshot-tests
           org.codehaus.mojo:exec-maven-plugin:3.5.0:java
           -Dexec.mainClass=com.microsoft.playwright.CLI
           -Dexec.classpathScope=test
@@ -60,7 +67,7 @@ jobs:
       # This gate is read-only: it reproduces documentation images but never rewrites baselines.
       - name: Reproduce and compare committed screenshots
         run: >-
-          mvn -B -Pscreenshot-tests -pl workbench-screenshot-tests
+          ./mvnw -B -Pscreenshot-tests -pl workbench-screenshot-tests
           -DupdateScreenshots=false verify
 
       - name: Upload screenshot test results
