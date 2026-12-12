@@ -49,6 +49,7 @@ Plugin implementation details intentionally live outside the project README. The
 - [Documentation and visual QA, 20 November 2026](qa/documentation-visual-review-2026-11-20.md)
 - [Historical experiment operations review, July 2026](qa/experiment-operations-and-interchange-qa-2026-07-22.md)
 - [Release-readiness checklist](qa/release-readiness-checklist.md)
+- [Publishing a release with Maven](development/releasing.md)
 - [Current QA findings](QA-FINDINGS.md)
 
 ## Research documentation
