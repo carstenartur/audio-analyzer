@@ -6,6 +6,7 @@ These pages explain user-visible behavior in more depth than the project README.
 
 - [Oscilloscope-style waveform trigger](oscilloscope-trigger.md) — stabilize a repeating waveform so its phase does not slide across the panel.
 - [Spectrum peak hold and exponential averaging](peak-hold-and-averaging.md) — separate steady components from remembered transients.
+- [Live signal formula](signal-model.md) — inspect a stable tonal formula and compare original, reconstructed and difference signals by plotting and listening.
 
 ## Reproduce and compare an experiment
 
@@ -25,6 +26,7 @@ The collaboration guide includes generated screenshots for personal and shared u
 ## Explore research features
 
 - [Experimental acoustic localization](../plugins/acoustic-localization.md) — simulation, datasets, tracking, benchmark foundations and current physical limitations.
+- [Conditional Doppler pass-by experiment](doppler-pass-by.md) — estimate motion from a suitable tonal frequency trace and reproduce the full synthetic PCM example.
 - [Use cases](../use-cases/) — examples of how measurements may be interpreted, including stereo localization.
 
 ## Related documentation

@@ -3,9 +3,6 @@ package org.hammer.audio;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
-import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -39,16 +36,6 @@ class ArchitectureFitnessTest {
   private static final String JAVA_AWT = "java.awt..";
   private static final String JGIT_PKG = "org.eclipse.jgit..";
   private static final String JGIT_INTERNAL_PKG = "org.eclipse.jgit.internal..";
-  private static final ClassFileImporter PRODUCTION_IMPORTER =
-      new ClassFileImporter().withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS);
-  private static final JavaClasses WORKFLOW_CLASSES = importProduction("org.hammer.audio.workflow");
-  private static final JavaClasses EXECUTION_CLASSES =
-      importProduction("org.hammer.audio.workflow.execution");
-  private static final JavaClasses ROOT_CLASSES = importProduction("org.hammer.audio");
-
-  private static JavaClasses importProduction(String... packages) {
-    return PRODUCTION_IMPORTER.importPackages(packages);
-  }
 
   /**
    * Bounded-context rule: the Workflow context (including Execution and Validation sub-contexts)
@@ -65,7 +52,7 @@ class ArchitectureFitnessTest {
         .should()
         .dependOnClassesThat()
         .resideInAnyPackage(JAVAX_SWING, JAVA_AWT)
-        .check(WORKFLOW_CLASSES);
+        .check(ProductionArchitectureClasses.all());
   }
 
   /**
@@ -82,7 +69,7 @@ class ArchitectureFitnessTest {
         .should()
         .dependOnClassesThat()
         .resideInAPackage(JGIT_PKG)
-        .check(WORKFLOW_CLASSES);
+        .check(ProductionArchitectureClasses.all());
   }
 
   /**
@@ -100,7 +87,7 @@ class ArchitectureFitnessTest {
         .should()
         .dependOnClassesThat()
         .resideInAPackage(RECORDING_PKG)
-        .check(WORKFLOW_CLASSES);
+        .check(ProductionArchitectureClasses.all());
   }
 
   /**
@@ -117,7 +104,7 @@ class ArchitectureFitnessTest {
         .should()
         .dependOnClassesThat()
         .resideInAPackage(RECORDING_PKG)
-        .check(EXECUTION_CLASSES);
+        .check(ProductionArchitectureClasses.all());
   }
 
   /**
@@ -133,7 +120,7 @@ class ArchitectureFitnessTest {
         .should()
         .dependOnClassesThat()
         .resideInAnyPackage(UI_PKG, JAVAX_SWING, JAVA_AWT)
-        .check(EXECUTION_CLASSES);
+        .check(ProductionArchitectureClasses.all());
   }
 
   /**
@@ -149,7 +136,11 @@ class ArchitectureFitnessTest {
    */
   @Test
   void noCyclicDependenciesBetweenBoundedContextSlices() {
-    slices().matching("org.hammer.audio.(*)..").should().beFreeOfCycles().check(ROOT_CLASSES);
+    slices()
+        .matching("org.hammer.audio.(*)..")
+        .should()
+        .beFreeOfCycles()
+        .check(ProductionArchitectureClasses.all());
   }
 
   // -------------------------------------------------------------------------
@@ -165,15 +156,6 @@ class ArchitectureFitnessTest {
   private static final String EDITOR_PKG = "org.hammer.audio.workflow.editor..";
   private static final String EDITOR_HTTP_ADAPTER_PKG = "org.hammer.audio.workflow.editor.http..";
   private static final String COLLABORATION_PKG = "org.hammer.audio.workflow.collaboration..";
-  private static final JavaClasses DSL_CLASSES = importProduction("org.hammer.audio.workflow.dsl");
-  private static final JavaClasses STORE_CLASSES =
-      importProduction("org.hammer.audio.workflow.store");
-  private static final JavaClasses CATALOG_CLASSES =
-      importProduction("org.hammer.audio.workflow.catalog");
-  private static final JavaClasses EDITOR_HTTP_CLASSES =
-      importProduction("org.hammer.audio.workflow.editor.http");
-  private static final JavaClasses COLLABORATION_CLASSES =
-      importProduction("org.hammer.audio.workflow.collaboration");
 
   /**
    * Modeling guardrail: the DSL package (workflow.dsl) must not depend on Swing, AWT or JGit.
@@ -189,7 +171,7 @@ class ArchitectureFitnessTest {
         .should()
         .dependOnClassesThat()
         .resideInAnyPackage(JAVAX_SWING, JAVA_AWT, JGIT_PKG)
-        .check(DSL_CLASSES);
+        .check(ProductionArchitectureClasses.all());
   }
 
   /**
@@ -206,7 +188,7 @@ class ArchitectureFitnessTest {
         .should()
         .dependOnClassesThat()
         .resideInAPackage(PERSISTENCE_PKG)
-        .check(DSL_CLASSES);
+        .check(ProductionArchitectureClasses.all());
   }
 
   /**
@@ -224,7 +206,7 @@ class ArchitectureFitnessTest {
         .should()
         .dependOnClassesThat()
         .resideInAnyPackage(JAVAX_SWING, JAVA_AWT, JGIT_PKG)
-        .check(STORE_CLASSES);
+        .check(ProductionArchitectureClasses.all());
   }
 
   /**
@@ -242,7 +224,7 @@ class ArchitectureFitnessTest {
         .should()
         .dependOnClassesThat()
         .resideInAPackage(WORKFLOW_STORE_INFRA_PKG)
-        .check(STORE_CLASSES);
+        .check(ProductionArchitectureClasses.all());
   }
 
   /**
@@ -261,7 +243,7 @@ class ArchitectureFitnessTest {
         .should()
         .dependOnClassesThat()
         .resideInAPackage(JGIT_PKG)
-        .check(ROOT_CLASSES);
+        .check(ProductionArchitectureClasses.all());
   }
 
   /**
@@ -279,7 +261,7 @@ class ArchitectureFitnessTest {
         .should()
         .dependOnClassesThat()
         .resideInAnyPackage(JAVAX_SWING, JAVA_AWT, JGIT_PKG, PERSISTENCE_PKG)
-        .check(CATALOG_CLASSES);
+        .check(ProductionArchitectureClasses.all());
   }
 
   /**
@@ -297,7 +279,7 @@ class ArchitectureFitnessTest {
         .should()
         .dependOnClassesThat()
         .resideInAPackage(JGIT_INTERNAL_PKG)
-        .check(ROOT_CLASSES);
+        .check(ProductionArchitectureClasses.all());
   }
 
   @Test
@@ -308,7 +290,7 @@ class ArchitectureFitnessTest {
         .should()
         .dependOnClassesThat()
         .resideInAnyPackage(WORKFLOW_STORE_INFRA_PKG, JGIT_PKG)
-        .check(EDITOR_HTTP_CLASSES);
+        .check(ProductionArchitectureClasses.all());
   }
 
   /**
@@ -326,7 +308,7 @@ class ArchitectureFitnessTest {
         .should()
         .dependOnClassesThat()
         .resideInAnyPackage(EDITOR_PKG, UI_PKG, JAVAX_SWING, JAVA_AWT)
-        .check(COLLABORATION_CLASSES);
+        .check(ProductionArchitectureClasses.all());
   }
 
   /**
@@ -343,7 +325,7 @@ class ArchitectureFitnessTest {
         .should()
         .dependOnClassesThat()
         .resideInAPackage(COLLABORATION_PKG)
-        .check(WORKFLOW_CLASSES);
+        .check(ProductionArchitectureClasses.all());
   }
 
   // -------------------------------------------------------------------------
@@ -351,8 +333,6 @@ class ArchitectureFitnessTest {
   // -------------------------------------------------------------------------
 
   private static final String HISTORY_PKG = "org.hammer.audio.workflow.history..";
-  private static final JavaClasses HISTORY_CLASSES =
-      importProduction("org.hammer.audio.workflow.history");
 
   /**
    * History-projection guardrail: the workflow.history package must not depend on Swing, AWT or
@@ -370,7 +350,7 @@ class ArchitectureFitnessTest {
         .should()
         .dependOnClassesThat()
         .resideInAnyPackage(JAVAX_SWING, JAVA_AWT, JGIT_PKG)
-        .check(HISTORY_CLASSES);
+        .check(ProductionArchitectureClasses.all());
   }
 
   /**
@@ -388,7 +368,7 @@ class ArchitectureFitnessTest {
         .should()
         .dependOnClassesThat()
         .resideInAPackage(PERSISTENCE_PKG)
-        .check(HISTORY_CLASSES);
+        .check(ProductionArchitectureClasses.all());
   }
 
   /**
@@ -406,6 +386,6 @@ class ArchitectureFitnessTest {
         .should()
         .dependOnClassesThat()
         .resideInAPackage(EXECUTION_PKG)
-        .check(HISTORY_CLASSES);
+        .check(ProductionArchitectureClasses.all());
   }
 }

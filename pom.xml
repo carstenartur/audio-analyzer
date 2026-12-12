@@ -26,13 +26,14 @@
     <module>audio-plugin-api</module>
     <module>audio-experiment-document</module>
     <module>audio-experimental-acoustic</module>
+    <module>audio-signal-model</module>
     <module>audio-web-editor</module>
     <module>audio-app</module>
   </modules>
 
   <properties>
-    <regelsuche.sdk.version>0.5.5-preview.2</regelsuche.sdk.version>
-    <regelsuche.sdk.repository>https://raw.githubusercontent.com/carstenartur/Regelsuche/f43e25ddb7141f2b0fd257b02e343622c894ad0c/maven/</regelsuche.sdk.repository>
+    <regelsuche.sdk.version>0.5.5-preview.3</regelsuche.sdk.version>
+    <regelsuche.sdk.repository>https://raw.githubusercontent.com/carstenartur/Regelsuche/9138b62f93bc3d7d07f7c9f567021cccb3f15186/maven/</regelsuche.sdk.repository>
     <java.version>25</java.version>
     <maven.compiler.release>${java.version}</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -70,6 +71,11 @@
       <dependency>
         <groupId>io.github.carstenartur</groupId>
         <artifactId>regelsuche-optimization-sdk</artifactId>
+        <version>${regelsuche.sdk.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.carstenartur</groupId>
+        <artifactId>regelsuche-discovery-sdk</artifactId>
         <version>${regelsuche.sdk.version}</version>
       </dependency>
       <dependency>
@@ -130,8 +136,34 @@
         <artifactId>audio-experimental-acoustic</artifactId>
         <version>${project.version}</version>
       </dependency>
+      <dependency>
+        <groupId>${project.groupId}</groupId>
+        <artifactId>audio-signal-model</artifactId>
+        <version>${project.version}</version>
+      </dependency>
     </dependencies>
   </dependencyManagement>
+
+  <repositories>
+    <repository>
+      <snapshots>
+        <enabled>false</enabled>
+      </snapshots>
+      <id>central</id>
+      <url>https://repo.maven.apache.org/maven2</url>
+    </repository>
+    <repository>
+      <releases>
+        <enabled>true</enabled>
+        <checksumPolicy>fail</checksumPolicy>
+      </releases>
+      <snapshots>
+        <enabled>false</enabled>
+      </snapshots>
+      <id>regelsuche-sdk-releases</id>
+      <url>${regelsuche.sdk.repository}</url>
+    </repository>
+  </repositories>
 
   <build>
     <pluginManagement>

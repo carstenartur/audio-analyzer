@@ -40,6 +40,39 @@ class RuntimeContractTest(unittest.TestCase):
         result = CONTRACT.verify_dependencies(self.tree, self.allowed, self.expected)
         self.assertEqual(2, len(result))
 
+    def test_signal_model_and_its_discovery_runtime_are_explicitly_selected(self):
+        allowed = self.reviewed_runtime_selection()
+        discovery = dependency("regelsuche-discovery-sdk", "0.5.5-preview.3", children=[
+            dependency("regelsuche-discovery", "0.5.5-preview.3", children=[
+                dependency("regelsuche-solver-ir", "0.5.5-preview.3")]),
+            dependency("regelsuche-extension-api", "0.5.5-preview.3")])
+        self.tree["children"].append(
+            dependency("audio-signal-model", "0.1.0-SNAPSHOT", "audioin", [discovery]))
+        result = CONTRACT.verify_dependencies(self.tree, allowed, self.expected)
+        self.assertEqual(self.allowed | {
+            "audioin:audio-signal-model",
+            "io.github.carstenartur:regelsuche-discovery-sdk",
+            "io.github.carstenartur:regelsuche-discovery",
+            "io.github.carstenartur:regelsuche-solver-ir",
+            "io.github.carstenartur:regelsuche-extension-api",
+        }, {item["coordinate"] for item in result})
+
+    def test_signal_model_selection_does_not_allow_other_modules_in_the_same_groups(self):
+        allowed = self.reviewed_runtime_selection()
+        for group, artifact in [("audioin", "audio-unreviewed"),
+                                ("io.github.carstenartur", "regelsuche-unreviewed")]:
+            with self.subTest(group=group, artifact=artifact):
+                unexpected = dependency(artifact, "1.0", group)
+                with self.assertRaisesRegex(ValueError, "unselected runtime dependency"):
+                    CONTRACT.verify_dependencies(
+                        {"children": self.tree["children"] + [unexpected]}, allowed, self.expected)
+
+    @staticmethod
+    def reviewed_runtime_selection():
+        allowlist = SCRIPT.parent.parent / "jgit-storage-hibernate-runtime-allowlist.txt"
+        return {line.strip() for line in allowlist.read_text().splitlines()
+                if line.strip() and not line.lstrip().startswith("#")}
+
     def test_one_matching_module_does_not_hide_a_mixed_version(self):
         self.tree["children"][1]["version"] = "0.11.0"
         with self.assertRaisesRegex(ValueError, "jgit-storage-hibernate-search.*0.11.0"):
