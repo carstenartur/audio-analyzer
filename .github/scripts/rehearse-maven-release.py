@@ -74,7 +74,7 @@ def element(parent: ET.Element, name: str, text: str | None = None) -> ET.Elemen
     return child
 
 
-def create_fixture(root: Path) -> None:
+def create_fixture(root: Path, command: list[str], legacy_goals: bool = False) -> None:
     ET.register_namespace("", NS[1:-1])
     source = ET.parse(ROOT / "pom.xml").getroot()
     pom = ET.Element(NS + "project")
@@ -90,7 +90,12 @@ def create_fixture(root: Path) -> None:
     for name in ("connection", "developerConnection"):
         element(scm, name, "scm:git:" + root.as_uri())
     element(scm, "tag", "HEAD")
-    element(element(pom, "properties"), "project.build.outputTimestamp", "2026-01-01T00:00:00Z")
+    properties = element(pom, "properties")
+    element(properties, "project.build.outputTimestamp", "2026-01-01T00:00:00Z")
+    element(
+        properties, "spotless-maven-plugin.version",
+        source.findtext(f"{NS}properties/{NS}spotless-maven-plugin.version"),
+    )
     element(element(pom, "modules"), "module", "ordinary")
     plugins = element(element(pom, "build"), "plugins")
     release = next(
@@ -98,12 +103,21 @@ def create_fixture(root: Path) -> None:
         if plugin.findtext(NS + "artifactId") == "maven-release-plugin"
     )
     fixture_release = copy.deepcopy(release)
-    # Keep production SCM/commit configuration, but deliberately replace the
-    # application build with validate in this tiny fixture. An explicit POM
-    # configuration can take precedence over a CLI user property.
-    fixture_release.find(f"{NS}configuration/{NS}preparationGoals").text = "validate -Prelease-metadata"
-    fixture_release.find(f"{NS}configuration/{NS}completionGoals").text = "validate -Prelease-metadata"
+    # Replace only the application lifecycle with validate. Preserve production
+    # formatting goals and check the actual rewritten files before each commit.
+    preparation = fixture_release.find(f"{NS}configuration/{NS}preparationGoals")
+    preparation.text = preparation.text.replace("clean verify", "validate spotless:check")
+    completion = fixture_release.find(f"{NS}configuration/{NS}completionGoals")
+    completion.text = completion.text.replace("validate", "validate spotless:check")
+    if legacy_goals:
+        preparation.text = preparation.text.replace("spotless:apply ", "")
+        completion.text = completion.text.replace("spotless:apply ", "")
     plugins.append(fixture_release)
+    spotless = next(
+        plugin for plugin in source.findall(f"{NS}build/{NS}plugins/{NS}plugin")
+        if plugin.findtext(NS + "artifactId") == "spotless-maven-plugin"
+    )
+    plugins.append(copy.deepcopy(spotless))
     profiles = element(pom, "profiles")
     metadata_profile = next(
         profile for profile in source.findall(f"{NS}profiles/{NS}profile")
@@ -137,6 +151,9 @@ def create_fixture(root: Path) -> None:
     git(root, "config", "commit.gpgsign", "false")
     git(root, "config", "tag.gpgsign", "false")
     git(root, "remote", "add", "origin", root.as_uri())
+    # Start from a genuinely formatter-clean source so the legacy failure proves
+    # that Maven's POM rewriting, rather than fixture construction, causes it.
+    subprocess.run(command + ["spotless:apply", "spotless:check"], cwd=root, check=True)
     git(root, "add", ".")
     git(root, "commit", "-m", "Initial release fixture")
 
@@ -170,19 +187,33 @@ def main() -> None:
     command = [str(args.maven.resolve()), "-B", "-ntp", "-Pscreenshot-tests"]
     if args.local_repository:
         command.append(f"-Dmaven.repo.local={args.local_repository.resolve()}")
+    prepare = command + [
+        RELEASE_PLUGIN + ":prepare",
+        "-Dresume=false", "-DpushChanges=false", "-DautoVersionSubmodules=true",
+        "-DreleaseVersion=0.1.0", "-DdevelopmentVersion=0.1.1-SNAPSHOT", "-Dtag=v0.1.0",
+    ]
+    with tempfile.TemporaryDirectory(prefix="audio-release-legacy-") as directory:
+        root = Path(directory)
+        create_fixture(root, command, legacy_goals=True)
+        legacy = subprocess.run(prepare, cwd=root, text=True, capture_output=True)
+        output = legacy.stdout + legacy.stderr
+        check(
+            legacy.returncode != 0 and "format violations" in output
+            and "pom.xml" in output and "<importOrder" in output,
+            "Expected Maven's legacy POM-formatting failure:\n" + output[-12000:],
+        )
+        check(git(root, "rev-list", "--count", "HEAD") == "1", "Legacy failure created a release commit")
+        check(not git(root, "tag", "--list"), "Legacy failure created a tag")
+        print("Legacy regression reproduced: Maven rewrote clean empty XML elements; Spotless rejected the POM.")
+        for line in output.splitlines():
+            if any(marker in line for marker in ("format violations", "<importOrder", "<removeUnusedImports", "<flexmark")):
+                print(line)
     with tempfile.TemporaryDirectory(prefix="audio-release-rehearsal-") as directory:
         root = Path(directory)
-        create_fixture(root)
+        create_fixture(root, command)
         source_commit = git(root, "rev-parse", "HEAD")
         print(f"Rehearsing actual Maven release commits in {root}", flush=True)
-        subprocess.run(
-            command + [
-                RELEASE_PLUGIN + ":prepare",
-                "-Dresume=false", "-DpushChanges=false", "-DautoVersionSubmodules=true",
-                "-DreleaseVersion=0.1.0", "-DdevelopmentVersion=0.1.1-SNAPSHOT", "-Dtag=v0.1.0",
-            ],
-            cwd=root, check=True,
-        )
+        subprocess.run(prepare, cwd=root, check=True)
         check(git(root, "rev-list", "--count", "HEAD") == "3", "Hooks must not create extra commits")
         check(git(root, "cat-file", "-t", "refs/tags/v0.1.0") == "tag", "Maven tag is not annotated")
         release_commit = git(root, "rev-parse", "v0.1.0^{commit}")
@@ -192,8 +223,9 @@ def main() -> None:
         )
         check_commit(root, "v0.1.0", "0.1.0", True)
         check_commit(root, "HEAD", "0.1.1-SNAPSHOT", False)
+        subprocess.run(command + ["spotless:check"], cwd=root, check=True)
         check(not git(root, "status", "--porcelain", "--untracked-files=no"), "Tracked checkout is dirty")
-        perform = command + [RELEASE_PLUGIN + ":perform", "-DlocalCheckout=true", "-Dgoals=validate"]
+        perform = command + [RELEASE_PLUGIN + ":perform", "-DlocalCheckout=true", "-Dgoals=validate spotless:check"]
         subprocess.run(perform, cwd=root, check=True)
         checkout = root / "target/checkout"
         check(git(checkout, "rev-parse", "HEAD") == release_commit, "perform checked out the wrong tag")
@@ -209,7 +241,7 @@ def main() -> None:
         )
         subprocess.run(perform, cwd=root, check=True)
         check(git(checkout, "rev-parse", "HEAD") == release_commit, "Recovery selected the wrong tag")
-        print("Release rehearsal passed: both Maven commits, profile module, metadata and tag checkout.")
+        print("Release rehearsal passed: both Maven commits are formatter-clean; profile module, metadata and tag recovery checked.")
 
 
 if __name__ == "__main__":

@@ -15,7 +15,9 @@ same local Maven preparation and packaging, without pushing refs or changing
 GitHub releases or pull requests. Use a disposable checkout for a local dry run:
 it creates local commits and a tag.
 
-Maven `release:prepare` runs `clean verify` before creating the tag. The outer
+Maven `release:prepare` runs `spotless:apply clean verify` before creating the tag.
+The formatter normalizes Maven's rewritten XML before verification and runs again
+after the next-development rewrite, before that commit. The outer
 `screenshot-tests` profile includes its otherwise inactive module in Maven's version
 rewrite. `skipITs=true` skips its Docker/browser Failsafe tests; ordinary unit tests,
 coverage and static quality checks still run. Browser QA remains a separate release
@@ -66,8 +68,10 @@ python3 .github/scripts/rehearse-maven-release.py --maven "$PWD/mvnw"
 ```
 
 The rehearsal creates a temporary Git repository with an ordinary module and a
-profile-only module. It runs the real `prepare` and `perform` goals using `validate`,
-checks both actual commits and all four metadata files, and checks fresh-descriptor
+profile-only module. It first reproduces the POM-formatting failure without the
+normalization step, then runs the real `prepare` and `perform` goals using `validate`
+and the actual Spotless configuration. It checks both committed versions for
+formatting, all four metadata files, and fresh-descriptor
 recovery. Its Git regression accepts the matching source and rejects an older tag
 for a newer source or merge commits in the release chain.
 `--local-repository /absolute/path` selects an existing Maven cache.
