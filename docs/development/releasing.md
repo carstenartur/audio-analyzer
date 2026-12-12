@@ -39,8 +39,9 @@ workflow never pushes `master`.
 ## Retry behavior
 
 A retry requires the annotated tag, its matching release branch and the expected
-next-development branch. That development commit must directly follow the release
-commit, and all POM versions and release metadata must agree. Missing or conflicting
+next-development branch. The release commit must have the selected dispatch commit
+as its only parent, and the development commit must have the release commit as its
+only parent. All POM versions and release metadata must agree. Missing or conflicting
 state causes an error without replacing refs. If `master` has advanced beyond the
 dispatch commit, the workflow stops rather than preparing another release.
 
@@ -67,7 +68,9 @@ python3 .github/scripts/rehearse-maven-release.py --maven "$PWD/mvnw"
 The rehearsal creates a temporary Git repository with an ordinary module and a
 profile-only module. It runs the real `prepare` and `perform` goals using `validate`,
 checks both actual commits and all four metadata files, and checks fresh-descriptor
-recovery. `--local-repository /absolute/path` selects an existing Maven cache.
+recovery. Its Git regression accepts the matching source and rejects an older tag
+for a newer source or merge commits in the release chain.
+`--local-repository /absolute/path` selects an existing Maven cache.
 It does not publish or push anything. The full application still requires the
 repository's `./mvnw -B clean verify --file pom.xml` gate before changes are committed.
 

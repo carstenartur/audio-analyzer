@@ -71,8 +71,22 @@ def validate_jar(
                 if attributes.get("start-class") != start_class:
                     raise ValueError(f"{path} must declare Start-Class: {start_class}")
                 require_class(archive, start_class, "BOOT-INF/classes/", path)
-                if not any(name.startswith("BOOT-INF/lib/") and name.endswith(".jar") for name in names):
+                libraries = [entry for entry in archive.infolist()
+                             if entry.filename.startswith("BOOT-INF/lib/") and entry.filename.endswith(".jar")]
+                if not libraries:
                     raise ValueError(f"Workbench JAR has no embedded BOOT-INF/lib dependencies: {path}")
+                for library in libraries:
+                    try:
+                        with archive.open(library) as incoming, zipfile.ZipFile(incoming) as embedded:
+                            bad_entry = embedded.testzip()
+                            if bad_entry is not None:
+                                raise ValueError(
+                                    f"Corrupt embedded JAR entry in {path}!/{library.filename}: {bad_entry}"
+                                )
+                    except (zipfile.BadZipFile, UnicodeError, RuntimeError, NotImplementedError) as error:
+                        raise ValueError(
+                            f"Invalid embedded JAR in {path}!/{library.filename}: {error}"
+                        ) from error
             return attributes
     except (zipfile.BadZipFile, UnicodeError, RuntimeError, NotImplementedError) as error:
         raise ValueError(f"Invalid JAR {path}: {error}") from error

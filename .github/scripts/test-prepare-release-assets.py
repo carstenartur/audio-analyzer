@@ -75,6 +75,7 @@ class PrepareReleaseAssetsTest(unittest.TestCase):
         }
         if include_libraries:
             entries["BOOT-INF/lib/alpha.jar"] = self.library
+            entries["BOOT-INF/lib/beta.jar"] = jar_bytes(None, {"other.class": b"other library"})
         self.workbench.write_bytes(jar_bytes(manifest, entries))
 
     def prepare(self) -> list[Path]:
@@ -159,6 +160,36 @@ class PrepareReleaseAssetsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no embedded BOOT-INF/lib"):
             self.prepare()
         self.assertFalse(self.output.exists())
+
+    def test_text_bytes_in_an_embedded_jar_prevent_all_output(self) -> None:
+        with zipfile.ZipFile(self.workbench, "a") as archive:
+            archive.writestr("BOOT-INF/lib/broken.jar", b"not a valid JAR")
+        with zipfile.ZipFile(self.workbench) as archive:
+            self.assertIsNone(archive.testzip())
+
+        with self.assertRaisesRegex(ValueError, "Invalid embedded JAR.*broken.jar"):
+            self.prepare()
+        self.assertFalse(self.output.exists())
+        self.assertFalse(list(self.root.glob(".release-assets-*")))
+
+    def test_inner_crc_corruption_in_an_intact_outer_jar_prevents_all_output(self) -> None:
+        buffer = io.BytesIO()
+        payload = b"runtime payload"
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_STORED) as archive:
+            archive.writestr("runtime.class", payload)
+        corrupted = bytearray(buffer.getvalue())
+        corrupted[corrupted.index(payload)] ^= 1
+        with zipfile.ZipFile(io.BytesIO(corrupted)) as archive:
+            self.assertEqual("runtime.class", archive.testzip())
+        with zipfile.ZipFile(self.workbench, "a") as archive:
+            archive.writestr("BOOT-INF/lib/corrupt.jar", corrupted)
+        with zipfile.ZipFile(self.workbench) as archive:
+            self.assertIsNone(archive.testzip())
+
+        with self.assertRaisesRegex(ValueError, "Corrupt embedded JAR entry.*corrupt.jar.*runtime.class"):
+            self.prepare()
+        self.assertFalse(self.output.exists())
+        self.assertFalse(list(self.root.glob(".release-assets-*")))
 
     def test_executable_jar_requires_a_valid_main_manifest_and_launch_class(self) -> None:
         cases = (

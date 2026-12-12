@@ -10,6 +10,8 @@ SOURCE_BRANCH=${SOURCE_BRANCH:-master}
 SCRIPT_DIR=$(cd -- "$(dirname -- "$0")" && pwd)
 RELEASE_PLUGIN=org.apache.maven.plugins:maven-release-plugin:3.3.1
 WORK_ROOT=$PWD
+# Maven preparation and the recovery checkouts must not replace the dispatch source.
+SOURCE_COMMIT=$(git rev-parse HEAD)
 TEMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TEMP_DIR"' EXIT
 
@@ -120,7 +122,7 @@ PY
 verify_metadata "$CURRENT_VERSION" false
 git fetch --prune origin --tags '+refs/heads/*:refs/remotes/origin/*'
 if [[ "$DRY_RUN" != true ]]; then
-  [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/master)" ]] \
+  [[ "$SOURCE_COMMIT" == "$(git rev-parse origin/master)" ]] \
     || die 'Real releases must start at the fetched master commit'
 fi
 
@@ -183,8 +185,7 @@ EOF
 fi
 
 RELEASE_COMMIT=$(git rev-parse "$TAG_NAME^{commit}")
-[[ "$(git rev-parse "$NEXT_COMMIT^")" == "$RELEASE_COMMIT" ]] \
-  || die 'Expected the Maven next-development commit directly after the release commit'
+python3 "$SCRIPT_DIR/check-release-ancestry.py" "$SOURCE_COMMIT" "$RELEASE_COMMIT" "$NEXT_COMMIT"
 git checkout --detach "$TAG_NAME"
 verify_metadata "$RELEASE_VERSION" true
 git checkout --detach "$NEXT_COMMIT"

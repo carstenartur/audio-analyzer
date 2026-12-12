@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
@@ -26,6 +27,45 @@ def check(condition: bool, message: str) -> None:
 
 def git(root: Path, *arguments: str) -> str:
     return subprocess.check_output(["git", *arguments], cwd=root, text=True).strip()
+
+
+def check_git_ancestry_regression() -> None:
+    with tempfile.TemporaryDirectory(prefix="audio-release-ancestry-") as directory:
+        root = Path(directory)
+        git(root, "init", "-b", "ancestry")
+        git(root, "config", "user.name", "Release Rehearsal")
+        git(root, "config", "user.email", "release-rehearsal@example.invalid")
+        git(root, "config", "commit.gpgsign", "false")
+        git(root, "config", "tag.gpgsign", "false")
+        commits = []
+        for label in ("Selected source", "Release", "Next development"):
+            git(root, "commit", "--allow-empty", "-m", label)
+            commits.append(git(root, "rev-parse", "HEAD"))
+        source, release, development = commits
+        git(root, "tag", "-a", "v0.1.0", release, "-m", "Release 0.1.0")
+        newer_source = git(root, "commit-tree", source + "^{tree}", "-p", source, "-m", "Newer source")
+        merge_release = git(
+            root, "commit-tree", release + "^{tree}", "-p", source, "-p", newer_source, "-m", "Merge release"
+        )
+        merge_development = git(
+            root, "commit-tree", development + "^{tree}", "-p", release, "-p", newer_source, "-m", "Merge development"
+        )
+        cases = (
+            (source, "v0.1.0", development, None),
+            (newer_source, "v0.1.0", development, "Release commit"),
+            (source, merge_release, development, "Release commit"),
+            (source, "v0.1.0", merge_development, "Next-development commit"),
+        )
+        for selected, tagged, next_commit, rejected in cases:
+            result = subprocess.run(
+                [sys.executable, str(ROOT / ".github/scripts/check-release-ancestry.py"), selected, tagged, next_commit],
+                cwd=root, text=True, capture_output=True,
+            )
+            if rejected is None:
+                check(result.returncode == 0, f"Matching release source was rejected: {result.stderr}")
+            else:
+                check(result.returncode != 0 and rejected in result.stderr, f"Invalid ancestry was not rejected: {result.stderr}")
+        print("Git ancestry regression passed: exact source accepted; stale tag and merge parents rejected.")
 
 
 def element(parent: ET.Element, name: str, text: str | None = None) -> ET.Element:
@@ -126,12 +166,14 @@ def main() -> None:
     parser.add_argument("--maven", type=Path, default=ROOT / "mvnw")
     parser.add_argument("--local-repository", type=Path)
     args = parser.parse_args()
+    check_git_ancestry_regression()
     command = [str(args.maven.resolve()), "-B", "-ntp", "-Pscreenshot-tests"]
     if args.local_repository:
         command.append(f"-Dmaven.repo.local={args.local_repository.resolve()}")
     with tempfile.TemporaryDirectory(prefix="audio-release-rehearsal-") as directory:
         root = Path(directory)
         create_fixture(root)
+        source_commit = git(root, "rev-parse", "HEAD")
         print(f"Rehearsing actual Maven release commits in {root}", flush=True)
         subprocess.run(
             command + [
@@ -144,7 +186,10 @@ def main() -> None:
         check(git(root, "rev-list", "--count", "HEAD") == "3", "Hooks must not create extra commits")
         check(git(root, "cat-file", "-t", "refs/tags/v0.1.0") == "tag", "Maven tag is not annotated")
         release_commit = git(root, "rev-parse", "v0.1.0^{commit}")
-        check(git(root, "rev-parse", "HEAD^") == release_commit, "Next commit does not follow the tag")
+        subprocess.run(
+            [sys.executable, str(ROOT / ".github/scripts/check-release-ancestry.py"), source_commit, release_commit, "HEAD"],
+            cwd=root, check=True,
+        )
         check_commit(root, "v0.1.0", "0.1.0", True)
         check_commit(root, "HEAD", "0.1.1-SNAPSHOT", False)
         check(not git(root, "status", "--porcelain", "--untracked-files=no"), "Tracked checkout is dirty")
