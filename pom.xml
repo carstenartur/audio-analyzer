@@ -220,8 +220,8 @@
           <commitByProject>false</commitByProject>
           <autoVersionSubmodules>true</autoVersionSubmodules>
           <tagNameFormat>v@{project.version}</tagNameFormat>
-          <preparationGoals>clean verify -Prelease-metadata</preparationGoals>
-          <completionGoals>validate -Prelease-metadata</completionGoals>
+          <preparationGoals>spotless:apply clean verify -Prelease-metadata</preparationGoals>
+          <completionGoals>spotless:apply validate -Prelease-metadata</completionGoals>
         </configuration>
       </plugin>
       <plugin>
