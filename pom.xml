@@ -31,6 +31,13 @@
     <module>audio-app</module>
   </modules>
 
+  <scm>
+    <connection>scm:git:https://github.com/carstenartur/audio-analyzer.git</connection>
+    <developerConnection>scm:git:https://github.com/carstenartur/audio-analyzer.git</developerConnection>
+    <tag>HEAD</tag>
+    <url>https://github.com/carstenartur/audio-analyzer</url>
+  </scm>
+
   <properties>
     <regelsuche.sdk.version>0.5.5-preview.3</regelsuche.sdk.version>
     <regelsuche.sdk.repository>https://raw.githubusercontent.com/carstenartur/Regelsuche/9138b62f93bc3d7d07f7c9f567021cccb3f15186/maven/</regelsuche.sdk.repository>
@@ -204,6 +211,19 @@
     </pluginManagement>
 
     <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-release-plugin</artifactId>
+        <version>3.3.1</version>
+        <configuration>
+          <pushChanges>false</pushChanges>
+          <commitByProject>false</commitByProject>
+          <autoVersionSubmodules>true</autoVersionSubmodules>
+          <tagNameFormat>v@{project.version}</tagNameFormat>
+          <preparationGoals>clean verify -Prelease-metadata</preparationGoals>
+          <completionGoals>validate -Prelease-metadata</completionGoals>
+        </configuration>
+      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-enforcer-plugin</artifactId>
@@ -418,6 +438,35 @@
     automatically packages audio-app first.
   -->
   <profiles>
+    <profile>
+      <id>release-metadata</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>exec-maven-plugin</artifactId>
+            <version>3.5.0</version>
+            <inherited>false</inherited>
+            <executions>
+              <execution>
+                <id>stage-release-metadata</id>
+                <goals>
+                  <goal>exec</goal>
+                </goals>
+                <phase>validate</phase>
+                <configuration>
+                  <executable>python3</executable>
+                  <workingDirectory>${project.basedir}</workingDirectory>
+                  <arguments>
+                    <argument>${project.basedir}/.github/scripts/stage-release-metadata.py</argument>
+                  </arguments>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
     <profile>
       <id>screenshot-tests</id>
       <modules>

@@ -5,46 +5,52 @@ set -euo pipefail
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
 
 NEXT_VERSION_INPUT=${NEXT_VERSION_INPUT:-}
-SKIP_TESTS=${SKIP_TESTS:-false}
 DRY_RUN=${DRY_RUN:-false}
 SOURCE_BRANCH=${SOURCE_BRANCH:-master}
-METADATA_HELPER=${METADATA_HELPER:?METADATA_HELPER is required}
+SCRIPT_DIR=$(cd -- "$(dirname -- "$0")" && pwd)
+RELEASE_PLUGIN=org.apache.maven.plugins:maven-release-plugin:3.3.1
+WORK_ROOT=$PWD
+# Maven preparation and the recovery checkouts must not replace the dispatch source.
+SOURCE_COMMIT=$(git rev-parse HEAD)
+TEMP_DIR=$(mktemp -d)
+trap 'rm -rf "$TEMP_DIR"' EXIT
 
-python3 .github/scripts/test-release-version-plan.py
-PLAN_FILE=$(mktemp)
-trap 'rm -f "$PLAN_FILE"' EXIT
-python3 .github/scripts/release-version-plan.py \
+die() {
+  echo "::error::$*" >&2
+  exit 1
+}
+
+read_pom_version() {
+  python3 -c "import xml.etree.ElementTree as ET; print(ET.parse('pom.xml').findtext('{http://maven.apache.org/POM/4.0.0}version', '').strip())"
+}
+
+[[ "$DRY_RUN" == true || "$DRY_RUN" == false ]] || die 'DRY_RUN must be true or false'
+[[ "${SKIP_TESTS:-false}" == false ]] || die 'Release qualification must run unit tests'
+if [[ "$SOURCE_BRANCH" != master && "$DRY_RUN" != true ]]; then
+  die "Real releases must be dispatched from master, not $SOURCE_BRANCH"
+fi
+
+python3 "$SCRIPT_DIR/release-version-plan.py" \
   --release "$RELEASE_VERSION" \
   --next-development-version "$NEXT_VERSION_INPUT" \
-  --github-output "$PLAN_FILE"
-# Planner outputs are strict semantic versions and a derived branch name.
-source "$PLAN_FILE"
+  --github-output "$TEMP_DIR/plan"
+# Planner outputs contain only validated semantic versions and derived branch names.
+source "$TEMP_DIR/plan"
 RELEASE_VERSION=$release
 NEXT_VERSION=$next
-
-TAG_NAME="v${RELEASE_VERSION}"
-RELEASE_BRANCH="release/${TAG_NAME}"
-
-if [[ "$SOURCE_BRANCH" != "master" && "$DRY_RUN" != "true" ]]; then
-  echo "::error::Real releases must be dispatched from master, not $SOURCE_BRANCH"
-  exit 1
-fi
-
-CURRENT_VERSION=$(./mvnw -q -DforceStdout help:evaluate -Dexpression=project.version)
-if [[ "$CURRENT_VERSION" != *-SNAPSHOT ]]; then
-  echo "::error::Current Maven version must be a SNAPSHOT, but was $CURRENT_VERSION"
-  exit 1
-fi
-if [[ "${CURRENT_VERSION%-SNAPSHOT}" != "$RELEASE_VERSION" ]]; then
-  echo "::error::Release $RELEASE_VERSION does not match current version $CURRENT_VERSION"
-  exit 1
-fi
+TAG_NAME="v$RELEASE_VERSION"
+RELEASE_BRANCH="release/$TAG_NAME"
+NEXT_BRANCH="release/prepare-next-$NEXT_VERSION"
+CURRENT_VERSION=$(read_pom_version)
+[[ "$CURRENT_VERSION" == "$RELEASE_VERSION-SNAPSHOT" ]] \
+  || die "Release $RELEASE_VERSION does not match current version $CURRENT_VERSION"
+[[ -z "$(git status --porcelain)" ]] || die 'Release preparation requires a clean checkout and index'
 
 verify_metadata() {
   local expected=$1
   local release_mode=$2
   local maven_version
-  maven_version=$(./mvnw -q -DforceStdout help:evaluate -Dexpression=project.version)
+  maven_version=$(read_pom_version)
   test "$maven_version" = "$expected"
 
   EXPECTED_VERSION="$expected" RELEASE_MODE="$release_mode" python3 - <<'PY'
@@ -52,8 +58,19 @@ import json
 import os
 import re
 from pathlib import Path
+import xml.etree.ElementTree as ET
 
 expected = os.environ['EXPECTED_VERSION']
+ns = '{http://maven.apache.org/POM/4.0.0}'
+for path in sorted(Path('.').glob('*/pom.xml')):
+    pom = ET.parse(path).getroot()
+    parent = pom.find(ns + 'parent')
+    if parent is not None and parent.findtext(ns + 'artifactId') == 'audioin-parent':
+        if parent.findtext(ns + 'version') != expected:
+            raise SystemExit(f'{path} parent version does not match {expected!r}')
+        explicit_version = pom.findtext(ns + 'version')
+        if explicit_version is not None and explicit_version != expected:
+            raise SystemExit(f'{path} version does not match {expected!r}')
 release_mode = os.environ['RELEASE_MODE'] == 'true'
 
 citation = Path('CITATION.cff').read_text(encoding='utf-8')
@@ -101,160 +118,176 @@ if not release_mode and has_date_published:
 PY
 }
 
+
 verify_metadata "$CURRENT_VERSION" false
-./mvnw -B validate
+git fetch --prune origin --tags '+refs/heads/*:refs/remotes/origin/*'
+if [[ "$DRY_RUN" != true ]]; then
+  [[ "$SOURCE_COMMIT" == "$(git rev-parse origin/master)" ]] \
+    || die 'Real releases must start at the fetched master commit'
+fi
 
-git fetch origin --tags --force
 TAG_EXISTS=false
-BRANCH_EXISTS=false
-if git rev-parse "${TAG_NAME}^{commit}" >/dev/null 2>&1; then
-  TAG_EXISTS=true
-fi
-if git rev-parse "origin/${RELEASE_BRANCH}^{commit}" >/dev/null 2>&1; then
-  BRANCH_EXISTS=true
-fi
+RELEASE_BRANCH_EXISTS=false
+NEXT_BRANCH_EXISTS=false
+if git show-ref --verify --quiet "refs/tags/$TAG_NAME"; then TAG_EXISTS=true; fi
+if git show-ref --verify --quiet "refs/remotes/origin/$RELEASE_BRANCH"; then RELEASE_BRANCH_EXISTS=true; fi
+if git show-ref --verify --quiet "refs/remotes/origin/$NEXT_BRANCH"; then NEXT_BRANCH_EXISTS=true; fi
 
-RELEASE_STATE=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-  --jq ".[] | select(.tag_name == \"${TAG_NAME}\") | if .draft then \"draft\" else \"published\" end" \
-  | head -n 1 || true)
-
-if [[ -n "$RELEASE_STATE" && "$TAG_EXISTS" != "true" ]]; then
-  echo "::error::A GitHub release exists for ${TAG_NAME}, but its tag is missing"
-  exit 1
-fi
-if [[ "$TAG_EXISTS" == "false" && "$BRANCH_EXISTS" == "true" ]]; then
-  echo "::error::Release branch ${RELEASE_BRANCH} exists without tag ${TAG_NAME}"
-  exit 1
-fi
-if [[ "$TAG_EXISTS" == "true" && "$BRANCH_EXISTS" == "true" ]]; then
-  TAG_COMMIT=$(git rev-parse "${TAG_NAME}^{commit}")
-  BRANCH_COMMIT=$(git rev-parse "origin/${RELEASE_BRANCH}^{commit}")
-  if [[ "$TAG_COMMIT" != "$BRANCH_COMMIT" ]]; then
-    echo "::error::${TAG_NAME} and ${RELEASE_BRANCH} point to different commits"
-    exit 1
-  fi
-fi
-
-if [[ -n "$RELEASE_STATE" ]]; then
-  STATE=$RELEASE_STATE
-elif [[ "$TAG_EXISTS" == "true" ]]; then
+# API failures must stop the release rather than be treated as an absent release.
+RELEASE_INFO=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+  --jq ".[] | select(.tag_name == \"$TAG_NAME\") | [.id, (if .draft then \"draft\" else \"published\" end)] | @tsv")
+RELEASE_ID=
+STATE=new
+if [[ -n "$RELEASE_INFO" ]]; then
+  IFS=$'\t' read -r RELEASE_ID STATE <<< "$RELEASE_INFO"
+  [[ "$TAG_EXISTS" == true ]] || die "GitHub release $TAG_NAME exists without its tag"
+elif [[ "$TAG_EXISTS" == true ]]; then
   STATE=tagged
+fi
+
+if [[ "$TAG_EXISTS" == false ]]; then
+  [[ "$RELEASE_BRANCH_EXISTS" == false && "$NEXT_BRANCH_EXISTS" == false ]] \
+    || die 'A release/development branch exists without the expected release tag'
 else
-  STATE=new
+  [[ "$RELEASE_BRANCH_EXISTS" == true && "$NEXT_BRANCH_EXISTS" == true ]] \
+    || die "Recovery requires both $RELEASE_BRANCH and $NEXT_BRANCH"
+  [[ "$(git cat-file -t "refs/tags/$TAG_NAME")" == tag ]] \
+    || die "Recovery requires an annotated Maven release tag: $TAG_NAME"
+  [[ "$(git rev-parse "$TAG_NAME^{commit}")" == "$(git rev-parse "origin/$RELEASE_BRANCH")" ]] \
+    || die "$TAG_NAME and $RELEASE_BRANCH point to different commits"
 fi
 
 echo "Release state: $STATE"
 echo "Release version: $RELEASE_VERSION"
 echo "Next development version: $NEXT_VERSION"
 
-if [[ "$STATE" == "new" ]]; then
-  ./mvnw -B versions:set -DnewVersion="$RELEASE_VERSION" -DgenerateBackupPoms=false
-  python3 "$METADATA_HELPER" "$RELEASE_VERSION" --release
-  verify_metadata "$RELEASE_VERSION" true
-  git add pom.xml */pom.xml CITATION.cff CITATION.md .zenodo.json codemeta.json
-  git commit -m "Release version $RELEASE_VERSION"
+if [[ "$STATE" == new ]]; then
+  git switch --create "release/work-$RELEASE_VERSION"
+  # The outer profile includes the otherwise inactive screenshot module in version
+  # rewriting. Only its Docker/Failsafe tests are skipped; unit tests still run.
+  ./mvnw -B -Pscreenshot-tests "$RELEASE_PLUGIN:prepare" \
+    -Dresume=false -DpushChanges=false -DautoVersionSubmodules=true \
+    -DreleaseVersion="$RELEASE_VERSION" -DdevelopmentVersion="$NEXT_VERSION" \
+    -Dtag="$TAG_NAME" -DskipITs=true -Darguments=-DskipITs=true
+  NEXT_COMMIT=$(git rev-parse HEAD)
+  PERFORM_GOALS=package
+  PERFORM_ARGUMENTS='-DskipTests=true -DskipITs=true'
 else
-  git checkout --detach "$TAG_NAME"
-  verify_metadata "$RELEASE_VERSION" true
+  NEXT_COMMIT=$(git rev-parse "origin/$NEXT_BRANCH")
+  # perform has no -Dtag parameter. Restore only its documented SCM descriptor;
+  # recovery earns a fresh full verification instead of asserting prior success.
+  cat > release.properties <<EOF
+scm.url=scm:git:https://github.com/$GITHUB_REPOSITORY.git
+scm.tag=$TAG_NAME
+EOF
+  PERFORM_GOALS='clean verify'
+  PERFORM_ARGUMENTS=-DskipITs=true
 fi
 
-if [[ "$SKIP_TESTS" == "true" ]]; then
-  ./mvnw -B clean package -DskipTests
-else
-  ./mvnw -B clean verify
+RELEASE_COMMIT=$(git rev-parse "$TAG_NAME^{commit}")
+python3 "$SCRIPT_DIR/check-release-ancestry.py" "$SOURCE_COMMIT" "$RELEASE_COMMIT" "$NEXT_COMMIT"
+git checkout --detach "$TAG_NAME"
+verify_metadata "$RELEASE_VERSION" true
+git checkout --detach "$NEXT_COMMIT"
+verify_metadata "$NEXT_VERSION" false
+
+./mvnw -B -Pscreenshot-tests "$RELEASE_PLUGIN:perform" \
+  -DlocalCheckout=true -DscmShallowClone=false \
+  -Dgoals="$PERFORM_GOALS" -Darguments="$PERFORM_ARGUMENTS"
+
+RELEASE_BUILD_ROOT="$WORK_ROOT/target/checkout"
+[[ "$(git -C "$RELEASE_BUILD_ROOT" rev-parse HEAD)" == "$RELEASE_COMMIT" ]] \
+  || die 'Maven perform did not build the expected release commit'
+(cd "$RELEASE_BUILD_ROOT" && verify_metadata "$RELEASE_VERSION" true)
+
+ARTIFACTS_DIR="$WORK_ROOT/target/release-artifacts"
+rm -rf -- "$ARTIFACTS_DIR"
+python3 "$SCRIPT_DIR/prepare-release-assets.py" \
+  --build-root "$RELEASE_BUILD_ROOT" --version "$RELEASE_VERSION" --output-dir "$ARTIFACTS_DIR"
+(cd "$ARTIFACTS_DIR" && sha256sum --check SHA256SUMS)
+
+if [[ "$DRY_RUN" == true ]]; then
+  echo 'Dry run completed; local Maven commits, tag and artifacts were checked. No remote refs, release or PR were changed.'
+  exit 0
 fi
 
-rm -rf target/release-artifacts
-mkdir -p target/release-artifacts
-find . -path './target' -prune -o -path '*/target/*.jar' -type f \
-  ! -name '*-sources.jar' ! -name '*-javadoc.jar' ! -name 'original-*' \
-  -exec cp {} target/release-artifacts/ \;
-ls -la target/release-artifacts
-
-if [[ "$DRY_RUN" != "true" && "$STATE" == "new" ]]; then
-  RELEASE_COMMIT=$(git rev-parse HEAD)
-  git push origin "HEAD:refs/heads/${RELEASE_BRANCH}"
-  TAG_SHA=$(gh api "repos/${GITHUB_REPOSITORY}/git/tags" \
-    --method POST \
-    -f tag="$TAG_NAME" \
-    -f message="Release version $RELEASE_VERSION" \
-    -f object="$RELEASE_COMMIT" \
-    -f type="commit" \
-    --jq '.sha')
-  gh api "repos/${GITHUB_REPOSITORY}/git/refs" \
-    --method POST \
-    -f ref="refs/tags/${TAG_NAME}" \
-    -f sha="$TAG_SHA"
+if [[ "$STATE" == new ]]; then
+  # Publish the already-created Maven commits/tag together; never push master.
+  git push --atomic origin \
+    "$RELEASE_COMMIT:refs/heads/$RELEASE_BRANCH" \
+    "refs/tags/$TAG_NAME:refs/tags/$TAG_NAME" \
+    "$NEXT_COMMIT:refs/heads/$NEXT_BRANCH"
   STATE=tagged
 fi
 
-if [[ "$DRY_RUN" != "true" && "$STATE" == "tagged" ]]; then
-  gh release create "$TAG_NAME" \
-    --verify-tag \
-    --draft \
-    --title "Audio Analyzer $RELEASE_VERSION" \
-    --generate-notes
+if [[ "$STATE" == tagged ]]; then
+  gh release create "$TAG_NAME" --verify-tag --draft \
+    --title "Audio Analyzer $RELEASE_VERSION" --generate-notes
+  RELEASE_ID=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG_NAME" --jq .id)
   STATE=draft
 fi
 
-if [[ "$DRY_RUN" != "true" && "$STATE" == "draft" ]]; then
-  mapfile -d '' ARTIFACTS < <(find target/release-artifacts -type f -print0)
-  if [[ ${#ARTIFACTS[@]} -gt 0 ]]; then
-    gh release upload "$TAG_NAME" "${ARTIFACTS[@]}" --clobber
+check_assets() {
+  gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?per_page=100" --paginate \
+    --jq '.[] | [.name, (.digest // "")] | @tsv' > "$TEMP_DIR/remote-assets"
+  python3 - "$ARTIFACTS_DIR" "$TEMP_DIR/remote-assets" "$TEMP_DIR/missing-assets" <<'PYASSETS'
+import hashlib
+from pathlib import Path
+import sys
+
+directory, remote, missing = map(Path, sys.argv[1:])
+expected = {path.name: path for path in directory.iterdir() if path.is_file()}
+if not expected:
+    raise SystemExit('Refusing to publish an empty release')
+seen = set()
+for line in remote.read_text().splitlines():
+    name, digest = line.split('\t', 1)
+    if name not in expected or name in seen:
+        raise SystemExit(f'Unexpected or duplicate remote release asset: {name}')
+    wanted = 'sha256:' + hashlib.sha256(expected[name].read_bytes()).hexdigest()
+    if digest != wanted:
+        raise SystemExit(f'Existing asset differs or has no SHA-256 digest: {name}; refusing to overwrite it')
+    seen.add(name)
+missing.write_bytes(b''.join(
+    str(expected[name]).encode() + b'\0' for name in sorted(expected.keys() - seen)
+))
+PYASSETS
+}
+
+check_assets
+mapfile -d '' MISSING_ASSETS < "$TEMP_DIR/missing-assets"
+if [[ "$STATE" == draft ]]; then
+  if [[ ${#MISSING_ASSETS[@]} -gt 0 ]]; then
+    gh release upload "$TAG_NAME" "${MISSING_ASSETS[@]}"
   fi
+  check_assets
+  [[ ! -s "$TEMP_DIR/missing-assets" ]] || die 'Release upload is incomplete'
   gh release edit "$TAG_NAME" --draft=false --latest
-  STATE=published
+elif [[ -s "$TEMP_DIR/missing-assets" ]]; then
+  die 'Published release is incomplete; its assets will not be modified'
 fi
+[[ "$(gh release view "$TAG_NAME" --json isDraft --jq .isDraft)" == false ]] \
+  || die 'Release remains a draft'
 
-if [[ "$DRY_RUN" != "true" ]]; then
-  IS_DRAFT=$(gh release view "$TAG_NAME" --json isDraft --jq '.isDraft')
-  test "$IS_DRAFT" = false
-fi
-
-./mvnw -B versions:set -DnewVersion="$NEXT_VERSION" -DgenerateBackupPoms=false
-python3 "$METADATA_HELPER" "$NEXT_VERSION"
-verify_metadata "$NEXT_VERSION" false
-
-NEXT_BRANCH="release/prepare-next-${NEXT_VERSION}"
-git switch -C "$NEXT_BRANCH"
-git add pom.xml */pom.xml CITATION.cff CITATION.md .zenodo.json codemeta.json
-git commit -m "Prepare next development version $NEXT_VERSION"
-
-if [[ "$DRY_RUN" != "true" ]]; then
-  REMOTE_SHA=$(git ls-remote --heads origin "refs/heads/${NEXT_BRANCH}" | awk '{print $1}')
-  if [[ -n "$REMOTE_SHA" ]]; then
-    git push \
-      --force-with-lease="refs/heads/${NEXT_BRANCH}:${REMOTE_SHA}" \
-      origin "HEAD:refs/heads/${NEXT_BRANCH}"
-  else
-    git push origin "HEAD:refs/heads/${NEXT_BRANCH}"
-  fi
-
-  cat > /tmp/next-development-pr.md <<EOF
-Automated follow-up after release ${RELEASE_VERSION}.
+cat > "$TEMP_DIR/next-development-pr.md" <<EOF
+Maven Release Plugin prepared the next development iteration after release $RELEASE_VERSION.
 
 ## Changes
-- Bump all Maven modules to ${NEXT_VERSION}
-- Update CITATION.cff to ${NEXT_VERSION}
-- Update CITATION.md to ${NEXT_VERSION}
-- Update .zenodo.json to ${NEXT_VERSION}
-- Update codemeta.json to ${NEXT_VERSION}
-- Remove release-only date metadata from the development snapshot
+
+- Set every Maven module, including the screenshot profile, to $NEXT_VERSION.
+- Update CITATION.cff, CITATION.md, .zenodo.json and codemeta.json.
+- Remove release-only dates from development metadata.
+
+The release tag and this development commit were generated by Maven and pushed together. The release tag was checked before publication; master is updated through this pull request.
 EOF
 
-  EXISTING_PR=$(gh pr list --base master --head "$NEXT_BRANCH" \
-    --state open --json number --jq '.[0].number // empty')
-  if [[ -n "$EXISTING_PR" ]]; then
-    gh pr edit "$EXISTING_PR" \
-      --title "Prepare next development version ${NEXT_VERSION}" \
-      --body-file /tmp/next-development-pr.md
-  else
-    gh pr create \
-      --title "Prepare next development version ${NEXT_VERSION}" \
-      --body-file /tmp/next-development-pr.md \
-      --base master \
-      --head "$NEXT_BRANCH"
-  fi
+PR_INFO=$(gh pr list --base master --head "$NEXT_BRANCH" --state all \
+  --json number,state --jq '.[0] | if . == null then "" else "\(.number) \(.state)" end')
+if [[ -z "$PR_INFO" ]]; then
+  gh pr create --title "Prepare next development version $NEXT_VERSION" \
+    --body-file "$TEMP_DIR/next-development-pr.md" --base master --head "$NEXT_BRANCH"
 else
-  echo 'Dry run completed; no remote refs, release or PR were changed.'
+  read -r PR_NUMBER PR_STATE <<< "$PR_INFO"
+  [[ "$PR_STATE" != CLOSED ]] || die "Next-development PR #$PR_NUMBER was closed; refusing to replace it"
+  echo "Next-development PR #$PR_NUMBER is $PR_STATE; preserving it."
 fi

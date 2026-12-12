@@ -1,19 +1,25 @@
 package org.hammer.docs;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Verifies that repository-local Markdown links and images resolve from their declaring document.
@@ -21,6 +27,7 @@ import org.junit.jupiter.api.Test;
 class DocumentationLinkTest {
 
   private static final Pattern MARKDOWN_TARGET = Pattern.compile("!?\\[[^]\\n]*]\\(([^)\\n]+)\\)");
+  private static final Set<String> IGNORED_DIRECTORIES = Set.of("target", "node_modules", ".git");
 
   @Test
   void localDocumentationTargetsExist() throws IOException {
@@ -50,25 +57,77 @@ class DocumentationLinkTest {
         () -> "Broken repository-local documentation targets:\n" + String.join("\n", failures));
   }
 
-  private static List<Path> markdownDocuments(Path root) throws IOException {
-    try (Stream<Path> files = Files.walk(root)) {
-      return files
-          .filter(Files::isRegularFile)
-          .filter(path -> path.getFileName().toString().endsWith(".md"))
-          .filter(path -> !containsSegment(root.relativize(path), "target"))
-          .filter(path -> !containsSegment(root.relativize(path), "node_modules"))
-          .sorted()
-          .toList();
+  @Test
+  void skipsGeneratedAndGitDirectoriesBeforeVisitingTheirChildren(@TempDir Path root)
+      throws IOException {
+    Path readme = Files.writeString(root.resolve("README.md"), "# Source documentation\n");
+    Path docs = Files.createDirectories(root.resolve("module/docs"));
+    Path guide = Files.writeString(docs.resolve("guide.md"), "# Source guide\n");
+    for (String ignored : IGNORED_DIRECTORIES) {
+      Path generated =
+          Files.createDirectories(root.resolve("module").resolve(ignored).resolve("nested"));
+      Files.writeString(generated.resolve("generated.md"), "[Generated link](missing.md)\n");
+    }
+    List<Path> visitedDirectories = new ArrayList<>();
+    MarkdownVisitor visitor =
+        new MarkdownVisitor(root) {
+          @Override
+          public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes)
+              throws IOException {
+            visitedDirectories.add(directory);
+            return super.preVisitDirectory(directory, attributes);
+          }
+        };
+
+    Files.walkFileTree(root, visitor);
+
+    assertEquals(List.of(readme, guide).stream().sorted().toList(), visitor.documents());
+    assertEquals(visitor.documents(), markdownDocuments(root));
+    assertTrue(visitedDirectories.contains(docs));
+    for (String ignored : IGNORED_DIRECTORIES) {
+      assertFalse(
+          visitedDirectories.contains(root.resolve("module").resolve(ignored).resolve("nested")),
+          "Excluded directories must be pruned before their children are visited");
     }
   }
 
-  private static boolean containsSegment(Path relative, String segment) {
-    for (Path element : relative) {
-      if (segment.equals(element.toString())) {
-        return true;
-      }
+  private static List<Path> markdownDocuments(Path root) throws IOException {
+    MarkdownVisitor visitor = new MarkdownVisitor(root);
+    Files.walkFileTree(root, visitor);
+    return visitor.documents();
+  }
+
+  private static class MarkdownVisitor extends SimpleFileVisitor<Path> {
+    private final Path root;
+    private final List<Path> documents = new ArrayList<>();
+
+    private MarkdownVisitor(Path root) {
+      this.root = root;
     }
-    return false;
+
+    @Override
+    public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes)
+        throws IOException {
+      if (!directory.equals(root)
+          && IGNORED_DIRECTORIES.contains(directory.getFileName().toString())) {
+        return FileVisitResult.SKIP_SUBTREE;
+      }
+      return FileVisitResult.CONTINUE;
+    }
+
+    @Override
+    public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+      if (file.getFileName().toString().endsWith(".md")
+          && (attributes.isRegularFile()
+              || (attributes.isSymbolicLink() && Files.isRegularFile(file)))) {
+        documents.add(file);
+      }
+      return FileVisitResult.CONTINUE;
+    }
+
+    private List<Path> documents() {
+      return documents.stream().sorted().toList();
+    }
   }
 
   private static String normalizedLocalTarget(String rawTarget) {

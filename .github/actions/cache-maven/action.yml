@@ -24,7 +24,7 @@ runs:
         const purpose = process.env.MAVEN_CACHE_PURPOSE;
         const purposes = new Set([
           'verify', 'screenshots', 'collaboration', 'codeql',
-          'dependency-graph', 'desktop', 'runtime-contract'
+          'dependency-graph', 'desktop', 'runtime-contract', 'release'
         ]);
         if (!purposes.has(purpose)) throw new Error(`Unknown Maven cache purpose: ${purpose}`);
         const wrapper = process.env.MAVEN_WRAPPER_FINGERPRINT;

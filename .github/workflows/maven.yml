@@ -84,7 +84,7 @@ jobs:
 
       - name: Generate Surefire HTML report
         if: always()
-        run: ./mvnw -B surefire-report:report -Daggregate=true
+        run: ./mvnw -B surefire-report:report-only -Daggregate=true
         continue-on-error: true
 
       - name: Upload Surefire HTML reports
