@@ -159,13 +159,13 @@ require measurement on the target audio setup.
 
 ## Verification
 
-Both Regelsuche SDK dependencies are aligned on `0.5.5-preview.3`. The Maven
-repository is pinned to publication commit
-[`9138b62f93bc3d7d07f7c9f567021cccb3f15186`](https://github.com/carstenartur/Regelsuche/tree/9138b62f93bc3d7d07f7c9f567021cccb3f15186/preview/0.5.5-preview.3),
-whose source is the separately qualified Regelsuche commit
-`e7e4c9290e29f85a254eea6948124c87cdccc4f5`. This is a preview repository with
-artifact hashes, source provenance and a standalone Java 25 consumer, not a
-Maven Central release or an unversioned snapshot. Checksum failures are fatal.
+Both SDKs resolve from Maven Central at [Regelsuche 0.5.5](https://doi.org/10.5281/zenodo.25141550).
+The signal plugin uses `regelsuche-discovery-sdk` and the acoustic plugin uses
+`regelsuche-optimization-sdk`. Maven manages both through `regelsuche.sdk.version`.
+
+For [Audio Analyzer 0.1.0](https://doi.org/10.5281/zenodo.25135591), use the
+[historical 0.5.5-preview.3 publication](https://github.com/carstenartur/Regelsuche/tree/9138b62f93bc3d7d07f7c9f567021cccb3f15186/preview/0.5.5-preview.3)
+built from `e7e4c9290e29f85a254eea6948124c87cdccc4f5`.
 
 The normal repository gate includes this module:
 
