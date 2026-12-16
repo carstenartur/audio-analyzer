@@ -30,3 +30,16 @@ keywords:
   - bioacoustics
   - microphone-array
   - java
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.20880130"
+    description: "Audio Analyzer software archive across releases"
+references:
+  - type: software
+    title: "Regelsuche"
+    authors:
+      - family-names: "Hammer"
+        given-names: "Carsten"
+        orcid: "https://orcid.org/0009-0005-1047-6381"
+    version: "0.5.5"
+    doi: "10.5281/zenodo.25141550"

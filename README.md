@@ -6,7 +6,7 @@
 [![Coverage](https://img.shields.io/endpoint?url=https://carstenartur.github.io/audio-analyzer/coverage/badge.json)](https://carstenartur.github.io/audio-analyzer/coverage/)
 [![CodeQL](https://github.com/carstenartur/audio-analyzer/actions/workflows/codeql.yml/badge.svg?branch=master)](https://github.com/carstenartur/audio-analyzer/actions/workflows/codeql.yml)
 [![License](https://img.shields.io/github/license/carstenartur/audio-analyzer)](LICENSE)
-[![DOI](https://zenodo.org/badge/7397122.svg)](https://doi.org/10.5281/zenodo.21186367)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.20880130.svg)](https://doi.org/10.5281/zenodo.20880130)
 [![SBOM](https://img.shields.io/badge/SBOM-CycloneDX-informational?logo=owasp)](https://github.com/carstenartur/audio-analyzer/dependency-graph/sbom)
 
 **Reproducible audio experimentation and versioned DSP workflow engineering in Java.**
@@ -211,6 +211,10 @@ See the [complete image inventory and dated QA record](docs/qa/documentation-vis
 
 ## Citation and license
 
-Releases are archived through Zenodo. Use the DOI badge above for the current citation record.
+Use the [Audio Analyzer project DOI](https://doi.org/10.5281/zenodo.20880130) for the software across releases. Cite the exact version for an experiment.
+
+The current source uses [Regelsuche 0.5.5](https://doi.org/10.5281/zenodo.25141550) from Maven Central. The signal model fits waveforms with the Discovery SDK. The experimental acoustic module uses the Optimization SDK for measurement design.
+
+[Audio Analyzer 0.1.0](https://doi.org/10.5281/zenodo.25135591) used [0.5.5-preview.3](https://github.com/carstenartur/Regelsuche/tree/9138b62f93bc3d7d07f7c9f567021cccb3f15186/maven). Use that pinned build when reproducing experiments from this release. See [citation guidance](CITATION.md).
 
 Audio Analyzer is licensed under the [MIT License](LICENSE).

@@ -39,8 +39,7 @@
   </scm>
 
   <properties>
-    <regelsuche.sdk.version>0.5.5-preview.3</regelsuche.sdk.version>
-    <regelsuche.sdk.repository>https://raw.githubusercontent.com/carstenartur/Regelsuche/9138b62f93bc3d7d07f7c9f567021cccb3f15186/maven/</regelsuche.sdk.repository>
+    <regelsuche.sdk.version>0.5.5</regelsuche.sdk.version>
     <java.version>25</java.version>
     <maven.compiler.release>${java.version}</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -150,27 +149,6 @@
       </dependency>
     </dependencies>
   </dependencyManagement>
-
-  <repositories>
-    <repository>
-      <snapshots>
-        <enabled>false</enabled>
-      </snapshots>
-      <id>central</id>
-      <url>https://repo.maven.apache.org/maven2</url>
-    </repository>
-    <repository>
-      <releases>
-        <enabled>true</enabled>
-        <checksumPolicy>fail</checksumPolicy>
-      </releases>
-      <snapshots>
-        <enabled>false</enabled>
-      </snapshots>
-      <id>regelsuche-sdk-releases</id>
-      <url>${regelsuche.sdk.repository}</url>
-    </repository>
-  </repositories>
 
   <build>
     <pluginManagement>

@@ -32,9 +32,17 @@
     {
       "identifier": "https://github.com/carstenartur/audio-analyzer",
       "relation": "isSupplementTo",
-      "scheme": "url"
+      "scheme": "url",
+      "resource_type": "software"
+    },
+    {
+      "identifier": "10.5281/zenodo.25141550",
+      "relation": "references",
+      "scheme": "doi",
+      "resource_type": "software"
     }
   ],
   "version": "0.1.1-SNAPSHOT",
-  "language": "eng"
+  "language": "eng",
+  "notes": "The signal model uses the Regelsuche Discovery SDK and the experimental acoustic module uses the Optimization SDK. Both use Regelsuche 0.5.5 from Maven Central. For the historical 0.1.0 build with 0.5.5-preview.3, see https://doi.org/10.5281/zenodo.25135591."
 }

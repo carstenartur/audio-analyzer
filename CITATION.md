@@ -6,7 +6,13 @@ If you use **Audio Analyzer**, please cite the archived software release and the
 
 Carsten Hammer. **Audio Analyzer**. Version 0.1.1-SNAPSHOT. 2026. Software. GitHub repository: https://github.com/carstenartur/audio-analyzer
 
-When a Zenodo DOI is minted for a release, prefer the Zenodo citation shown on the release page and keep the GitHub repository URL as the code source.
+Use the [Audio Analyzer project DOI](https://doi.org/10.5281/zenodo.20880130) for the software across releases. Cite the exact version for an experiment.
+
+The current source uses [Regelsuche 0.5.5](https://doi.org/10.5281/zenodo.25141550) from Maven Central. The signal model fits waveforms with the Discovery SDK. The experimental acoustic module uses the Optimization SDK for measurement design.
+
+[Audio Analyzer 0.1.0](https://doi.org/10.5281/zenodo.25135591) used [0.5.5-preview.3](https://github.com/carstenartur/Regelsuche/tree/9138b62f93bc3d7d07f7c9f567021cccb3f15186/maven). Use that pinned build when reproducing experiments from this release.
+
+The Maven verification and release builds run `SoftwareCitationTest` against the resolved SDK jars. On upgrade, verify the release DOI and update the SDK version, metadata, documentation and reviewed version mapping together. Keep the references for earlier releases intact.
 
 ## BibTeX template
 

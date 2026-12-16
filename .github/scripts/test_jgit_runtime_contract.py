@@ -42,10 +42,10 @@ class RuntimeContractTest(unittest.TestCase):
 
     def test_signal_model_and_its_discovery_runtime_are_explicitly_selected(self):
         allowed = self.reviewed_runtime_selection()
-        discovery = dependency("regelsuche-discovery-sdk", "0.5.5-preview.3", children=[
-            dependency("regelsuche-discovery", "0.5.5-preview.3", children=[
-                dependency("regelsuche-solver-ir", "0.5.5-preview.3")]),
-            dependency("regelsuche-extension-api", "0.5.5-preview.3")])
+        discovery = dependency("regelsuche-discovery-sdk", "0.5.5", children=[
+            dependency("regelsuche-discovery", "0.5.5", children=[
+                dependency("regelsuche-solver-ir", "0.5.5")]),
+            dependency("regelsuche-extension-api", "0.5.5")])
         self.tree["children"].append(
             dependency("audio-signal-model", "0.1.0-SNAPSHOT", "audioin", [discovery]))
         result = CONTRACT.verify_dependencies(self.tree, allowed, self.expected)
