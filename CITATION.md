@@ -2,6 +2,10 @@
 
 If you use **Audio Analyzer**, please cite the archived software release and the repository.
 
+## Research Resource Identifier
+
+SciCrunch-approved resource citation: **Audio Analyzer, RRID:SCR_029479** ([resource resolver](https://scicrunch.org/resolver/SCR_029479)). Include the RRID alongside the DOI of the exact software release used. The RRID identifies the resource across versions and does not imply scientific validation.
+
 ## Preferred citation
 
 Carsten Hammer. **Audio Analyzer**. Version 0.1.1-SNAPSHOT. 2026. Software. GitHub repository: https://github.com/carstenartur/audio-analyzer
