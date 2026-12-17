@@ -34,6 +34,9 @@ identifiers:
   - type: doi
     value: "10.5281/zenodo.20880130"
     description: "Audio Analyzer software archive across releases"
+  - type: other
+    value: "RRID:SCR_029479"
+    description: "Research Resource Identifier (SciCrunch)"
 references:
   - type: software
     title: "Regelsuche"
