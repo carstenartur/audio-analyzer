@@ -7,6 +7,7 @@
 [![CodeQL](https://github.com/carstenartur/audio-analyzer/actions/workflows/codeql.yml/badge.svg?branch=master)](https://github.com/carstenartur/audio-analyzer/actions/workflows/codeql.yml)
 [![License](https://img.shields.io/github/license/carstenartur/audio-analyzer)](LICENSE)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.20880130.svg)](https://doi.org/10.5281/zenodo.20880130)
+[![RRID:SCR_029479](https://img.shields.io/badge/RRID-SCR__029479-blue)](https://scicrunch.org/resolver/SCR_029479)
 [![SBOM](https://img.shields.io/badge/SBOM-CycloneDX-informational?logo=owasp)](https://github.com/carstenartur/audio-analyzer/dependency-graph/sbom)
 
 **Reproducible audio experimentation and versioned DSP workflow engineering in Java.**
@@ -210,6 +211,8 @@ tests; they are not evidence of an interactive Swing session. Every image also r
 See the [complete image inventory and dated QA record](docs/qa/documentation-visual-review-2026-11-20.md).
 
 ## Citation and license
+
+SciCrunch-approved resource citation: **Audio Analyzer, RRID:SCR_029479** ([resource resolver](https://scicrunch.org/resolver/SCR_029479)). Include the RRID alongside the DOI of the exact software release used. The RRID identifies the resource across versions and does not imply scientific validation.
 
 Use the [Audio Analyzer project DOI](https://doi.org/10.5281/zenodo.20880130) for the software across releases. Cite the exact version for an experiment.
 
