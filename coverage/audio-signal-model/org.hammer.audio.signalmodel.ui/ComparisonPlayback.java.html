@@ -1,0 +1,226 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ComparisonPlayback.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Audio Analyzer Signal Model</a> &gt; <a href="index.source.html" class="el_package">org.hammer.audio.signalmodel.ui</a> &gt; <span class="el_source">ComparisonPlayback.java</span></div><h1>ComparisonPlayback.java</h1><pre class="source lang-java linenums">package org.hammer.audio.signalmodel.ui;
+
+import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
+import javax.sound.sampled.AudioFormat;
+import javax.sound.sampled.AudioSystem;
+import javax.sound.sampled.LineUnavailableException;
+import javax.sound.sampled.SourceDataLine;
+
+/** Asynchronous listening comparison with explicit cancellation and audio-line cleanup. */
+public final class ComparisonPlayback implements AutoCloseable {
+
+  private static final int WRITE_BYTES = 1024;
+
+<span class="fc" id="L21">  private final ExecutorService player =</span>
+<span class="fc" id="L22">      Executors.newSingleThreadExecutor(r -&gt; daemon(r, &quot;SignalModelPlayback&quot;));</span>
+<span class="fc" id="L23">  private final ExecutorService closer =</span>
+<span class="fc" id="L24">      Executors.newSingleThreadExecutor(r -&gt; daemon(r, &quot;SignalModelPlaybackClose&quot;));</span>
+<span class="fc" id="L25">  private final AtomicLong generation = new AtomicLong();</span>
+<span class="fc" id="L26">  private final AtomicBoolean closed = new AtomicBoolean();</span>
+<span class="fc" id="L27">  private final AtomicReference&lt;PlaybackLine&gt; activeLine = new AtomicReference&lt;&gt;();</span>
+<span class="fc" id="L28">  private final AtomicReference&lt;String&gt; statusMessage = new AtomicReference&lt;&gt;(&quot;Keine Wiedergabe&quot;);</span>
+<span class="fc" id="L29">  private final ReentrantLock lifecycleLock = new ReentrantLock();</span>
+  private final LineFactory lineFactory;
+
+  @FunctionalInterface
+  interface LineFactory {
+    SourceDataLine open(AudioFormat format) throws LineUnavailableException;
+  }
+
+  /** Creates a player using the system's default audio output. */
+  public ComparisonPlayback() {
+<span class="fc" id="L39">    this(ComparisonPlayback::openSystemLine);</span>
+<span class="fc" id="L40">  }</span>
+
+<span class="fc" id="L42">  ComparisonPlayback(LineFactory lineFactory) {</span>
+<span class="fc" id="L43">    this.lineFactory = Objects.requireNonNull(lineFactory, &quot;lineFactory&quot;);</span>
+<span class="fc" id="L44">  }</span>
+
+  /**
+   * Starts or replaces playback without opening devices or writing samples on the caller thread.
+   */
+  public void play(ComparisonClip clip, ComparisonClip.Track track, double volume, boolean loop) {
+<span class="fc" id="L50">    Objects.requireNonNull(clip, &quot;clip&quot;);</span>
+<span class="fc" id="L51">    play(() -&gt; clip, track, volume, loop);</span>
+<span class="fc" id="L52">  }</span>
+
+  void play(
+      Supplier&lt;ComparisonClip&gt; supplier, ComparisonClip.Track track, double volume, boolean loop) {
+<span class="fc" id="L56">    Objects.requireNonNull(supplier, &quot;supplier&quot;);</span>
+<span class="fc" id="L57">    Objects.requireNonNull(track, &quot;track&quot;);</span>
+<span class="fc" id="L58">    lifecycleLock.lock();</span>
+    try {
+<span class="fc bfc" id="L60" title="All 2 branches covered.">      if (closed.get()) {</span>
+<span class="fc" id="L61">        return;</span>
+      }
+<span class="fc" id="L63">      long token = stopCurrent();</span>
+<span class="fc" id="L64">      statusMessage.set(&quot;Wiedergabe wird vorbereitet …&quot;);</span>
+<span class="fc" id="L65">      player.execute(() -&gt; playClip(supplier, track, volume, loop, token));</span>
+    } finally {
+<span class="fc" id="L67">      lifecycleLock.unlock();</span>
+    }
+<span class="fc" id="L69">  }</span>
+
+  /** Cancels the current clip; potentially blocking device cleanup runs on a separate worker. */
+  public void stop() {
+<span class="fc" id="L73">    lifecycleLock.lock();</span>
+    try {
+<span class="fc" id="L75">      stopCurrent();</span>
+<span class="fc" id="L76">      statusMessage.set(&quot;Gestoppt&quot;);</span>
+    } finally {
+<span class="fc" id="L78">      lifecycleLock.unlock();</span>
+    }
+<span class="fc" id="L80">  }</span>
+
+  /** Returns the latest playback message without blocking the UI. */
+  public String status() {
+<span class="fc" id="L84">    return statusMessage.get();</span>
+  }
+
+  // The closer owns early release; the player's try-with-resources also guarantees final cleanup.
+  // Closing here could block Swing while a device is writing or draining.
+  @SuppressWarnings(&quot;PMD.CloseResource&quot;)
+  private long stopCurrent() {
+<span class="fc" id="L91">    long token = generation.incrementAndGet();</span>
+<span class="fc" id="L92">    PlaybackLine previous = activeLine.getAndSet(null);</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">    if (previous != null) {</span>
+<span class="fc" id="L94">      closer.execute(previous::close);</span>
+    }
+<span class="fc" id="L96">    return token;</span>
+  }
+
+  private void playClip(
+      Supplier&lt;ComparisonClip&gt; supplier,
+      ComparisonClip.Track track,
+      double volume,
+      boolean loop,
+      long token) {
+<span class="pc bpc" id="L105" title="1 of 2 branches missed.">    if (!isCurrent(token)) {</span>
+<span class="nc" id="L106">      return;</span>
+    }
+    try {
+<span class="fc" id="L109">      ComparisonClip clip = supplier.get();</span>
+<span class="fc" id="L110">      byte[] samples = clip.pcm16(track, volume);</span>
+<span class="fc" id="L111">      AudioFormat format = new AudioFormat((float) clip.sampleRate(), 16, 1, true, false);</span>
+<span class="pc bpc" id="L112" title="1 of 2 branches missed.">      if (!isCurrent(token)) {</span>
+<span class="nc" id="L113">        return;</span>
+      }
+<span class="fc" id="L115">      try (PlaybackLine playbackLine = new PlaybackLine(lineFactory.open(format))) {</span>
+<span class="fc" id="L116">        lifecycleLock.lock();</span>
+        try {
+<span class="pc bpc" id="L118" title="1 of 2 branches missed.">          if (!isCurrent(token)) {</span>
+<span class="nc" id="L119">            return;</span>
+          }
+<span class="fc" id="L121">          activeLine.set(playbackLine);</span>
+        } finally {
+<span class="fc" id="L123">          lifecycleLock.unlock();</span>
+        }
+        try {
+<span class="fc" id="L126">          playbackLine.line.start();</span>
+<span class="fc" id="L127">          setStatus(</span>
+              token,
+<span class="fc bfc" id="L129" title="All 2 branches covered.">              track.label() + (loop ? &quot; · wiederholter Ausschnitt&quot; : &quot; · fixierter Ausschnitt&quot;));</span>
+          do {
+<span class="fc" id="L131">            writeSamples(playbackLine.line, samples, token);</span>
+<span class="pc bpc" id="L132" title="3 of 4 branches missed.">          } while (loop &amp;&amp; isCurrent(token));</span>
+<span class="pc bpc" id="L133" title="1 of 2 branches missed.">          if (isCurrent(token)) {</span>
+<span class="fc" id="L134">            playbackLine.line.drain();</span>
+<span class="fc" id="L135">            setStatus(token, &quot;Wiedergabe beendet&quot;);</span>
+          }
+        } finally {
+<span class="fc" id="L138">          activeLine.compareAndSet(playbackLine, null);</span>
+        }
+<span class="nc" id="L140">      }</span>
+<span class="fc" id="L141">    } catch (LineUnavailableException | RuntimeException exception) {</span>
+<span class="fc" id="L142">      setStatus(token, &quot;Audioausgabe nicht verfügbar: &quot; + exception.getMessage());</span>
+<span class="fc" id="L143">    }</span>
+<span class="fc" id="L144">  }</span>
+
+  private void writeSamples(SourceDataLine line, byte[] samples, long token) {
+<span class="fc" id="L147">    int offset = 0;</span>
+<span class="pc bpc" id="L148" title="1 of 4 branches missed.">    while (offset &lt; samples.length &amp;&amp; isCurrent(token)) {</span>
+<span class="fc" id="L149">      int written = line.write(samples, offset, Math.min(WRITE_BYTES, samples.length - offset));</span>
+<span class="fc bfc" id="L150" title="All 2 branches covered.">      if (written &lt;= 0) {</span>
+<span class="fc" id="L151">        throw new IllegalStateException(&quot;Die Audioausgabe hat keine Samples übernommen.&quot;);</span>
+      }
+<span class="fc" id="L153">      offset += written;</span>
+<span class="fc" id="L154">    }</span>
+<span class="fc" id="L155">  }</span>
+
+  private boolean isCurrent(long token) {
+<span class="pc bpc" id="L158" title="1 of 6 branches missed.">    return !closed.get() &amp;&amp; token == generation.get() &amp;&amp; !Thread.currentThread().isInterrupted();</span>
+  }
+
+  private void setStatus(long token, String message) {
+<span class="fc" id="L162">    lifecycleLock.lock();</span>
+    try {
+<span class="fc bfc" id="L164" title="All 2 branches covered.">      if (isCurrent(token)) {</span>
+<span class="fc" id="L165">        statusMessage.set(message);</span>
+      }
+    } finally {
+<span class="fc" id="L168">      lifecycleLock.unlock();</span>
+    }
+<span class="fc" id="L170">  }</span>
+
+  @Override
+  public void close() {
+<span class="fc" id="L174">    lifecycleLock.lock();</span>
+    try {
+<span class="pc bpc" id="L176" title="1 of 2 branches missed.">      if (closed.compareAndSet(false, true)) {</span>
+<span class="fc" id="L177">        stopCurrent();</span>
+<span class="fc" id="L178">        player.shutdownNow();</span>
+<span class="fc" id="L179">        closer.shutdown();</span>
+<span class="fc" id="L180">        statusMessage.set(&quot;Wiedergabe beendet&quot;);</span>
+      }
+    } finally {
+<span class="fc" id="L183">      lifecycleLock.unlock();</span>
+    }
+<span class="fc" id="L185">  }</span>
+
+  // Successful open transfers ownership to PlaybackLine; a try-with-resources here would close
+  // the device before playback. Failed opens are released on this same background worker.
+  private static SourceDataLine openSystemLine(AudioFormat format) throws LineUnavailableException {
+<span class="nc" id="L190">    SourceDataLine line = AudioSystem.getSourceDataLine(format);</span>
+    try {
+<span class="nc" id="L192">      line.open(format, Math.max(1024, (int) format.getSampleRate() / 20) * 2);</span>
+<span class="nc" id="L193">      return line;</span>
+<span class="nc" id="L194">    } catch (LineUnavailableException | RuntimeException exception) {</span>
+<span class="nc" id="L195">      line.close();</span>
+<span class="nc" id="L196">      throw exception;</span>
+    }
+  }
+
+  private static Thread daemon(Runnable action, String name) {
+<span class="fc" id="L201">    Thread thread = new Thread(action, name);</span>
+<span class="fc" id="L202">    thread.setDaemon(true);</span>
+<span class="fc" id="L203">    return thread;</span>
+  }
+
+  private static final class PlaybackLine implements AutoCloseable {
+
+    private final SourceDataLine line;
+<span class="fc" id="L209">    private final AtomicBoolean released = new AtomicBoolean();</span>
+
+<span class="fc" id="L211">    private PlaybackLine(SourceDataLine line) {</span>
+<span class="fc" id="L212">      this.line = line;</span>
+<span class="fc" id="L213">    }</span>
+
+    @Override
+    public void close() {
+<span class="fc bfc" id="L217" title="All 2 branches covered.">      if (released.compareAndSet(false, true)) {</span>
+<span class="fc" id="L218">        try (line) {</span>
+<span class="fc" id="L219">          line.stop();</span>
+<span class="fc" id="L220">          line.flush();</span>
+        }
+      }
+<span class="fc" id="L223">    }</span>
+  }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

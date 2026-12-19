@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>StableFormulaPresenter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Audio Analyzer Signal Model</a> &gt; <a href="index.source.html" class="el_package">org.hammer.audio.signalmodel.ui</a> &gt; <span class="el_source">StableFormulaPresenter.java</span></div><h1>StableFormulaPresenter.java</h1><pre class="source lang-java linenums">package org.hammer.audio.signalmodel.ui;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import org.hammer.audio.signalmodel.SignalModelSnapshot;
+import org.hammer.audio.signalmodel.ToneEstimate;
+
+/** Display-only quantization; neither fitted parameters nor reconstructed samples are modified. */
+<span class="fc" id="L13">final class StableFormulaPresenter {</span>
+
+  // A presenter is confined to the Swing EDT (or one test thread), with no shared map access.
+<span class="fc" id="L16">  @SuppressWarnings(&quot;PMD.UseConcurrentHashMap&quot;)</span>
+  private final Map&lt;Integer, DisplayTone&gt; tones = new HashMap&lt;&gt;();
+
+<span class="fc" id="L19">  private final DisplayNumber offset = new DisplayNumber();</span>
+<span class="fc" id="L20">  private long generation = Long.MIN_VALUE;</span>
+  private double originSeconds;
+
+<span class="fc" id="L23">  record ParameterRow(String component, String amplitude, String frequency, String phase) {</span>
+    // Immutable formatted display values only.
+  }
+
+  record Presentation(String formula, List&lt;ParameterRow&gt; rows, double originSeconds) {
+<span class="fc" id="L28">    Presentation {</span>
+<span class="fc" id="L29">      rows = List.copyOf(rows);</span>
+<span class="fc" id="L30">    }</span>
+  }
+
+  Presentation present(SignalModelSnapshot snapshot) {
+<span class="fc bfc" id="L34" title="All 2 branches covered.">    if (generation != snapshot.sourceGeneration()) {</span>
+<span class="fc" id="L35">      tones.clear();</span>
+<span class="fc" id="L36">      offset.reset();</span>
+<span class="fc" id="L37">      generation = snapshot.sourceGeneration();</span>
+<span class="fc" id="L38">      originSeconds = snapshot.firstFrameIndex() / snapshot.sampleRate();</span>
+    }
+<span class="fc" id="L40">    List&lt;ToneEstimate&gt; ordered =</span>
+<span class="fc" id="L41">        snapshot.tones().stream().sorted(Comparator.comparingInt(ToneEstimate::id)).toList();</span>
+<span class="fc" id="L42">    List&lt;ParameterRow&gt; rows = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L43">    rows.add(new ParameterRow(&quot;c&quot;, amplitude(offset.observe(snapshot.offset(), 0.001)), &quot;—&quot;, &quot;—&quot;));</span>
+<span class="fc" id="L44">    StringBuilder formula = new StringBuilder(32 + ordered.size() * 64).append(&quot;x̂(τ) = c&quot;);</span>
+<span class="fc bfc" id="L45" title="All 2 branches covered.">    for (ToneEstimate tone : ordered) {</span>
+<span class="fc" id="L46">      DisplayTone previous = tones.computeIfAbsent(tone.id(), unused -&gt; new DisplayTone());</span>
+<span class="fc" id="L47">      String id = subscript(tone.id());</span>
+<span class="fc" id="L48">      formula</span>
+<span class="fc" id="L49">          .append(&quot; + A&quot;)</span>
+<span class="fc" id="L50">          .append(id)</span>
+<span class="fc" id="L51">          .append(&quot; cos(2π f&quot;)</span>
+<span class="fc" id="L52">          .append(id)</span>
+<span class="fc" id="L53">          .append(&quot; τ + φ&quot;)</span>
+<span class="fc" id="L54">          .append(id)</span>
+<span class="fc" id="L55">          .append(')');</span>
+<span class="fc" id="L56">      rows.add(</span>
+          new ParameterRow(
+<span class="fc" id="L58">              &quot;Anteil &quot; + tone.id(),</span>
+<span class="fc" id="L59">              amplitude(previous.amplitude.observe(tone.amplitude(), 0.001)),</span>
+<span class="fc" id="L60">              String.format(</span>
+<span class="fc" id="L61">                  Locale.GERMAN, &quot;%9.1f&quot;, previous.frequency.observe(tone.frequencyHz(), 0.1)),</span>
+<span class="fc" id="L62">              String.format(</span>
+<span class="fc" id="L63">                  Locale.GERMAN, &quot;%8.2f&quot;, previous.phase.observe(anchoredPhase(snapshot, tone)))));</span>
+<span class="fc" id="L64">    }</span>
+<span class="fc bfc" id="L65" title="All 2 branches covered.">    tones.keySet().removeIf(id -&gt; ordered.stream().noneMatch(tone -&gt; tone.id() == id));</span>
+<span class="fc" id="L66">    return new Presentation(formula.toString(), rows, originSeconds);</span>
+  }
+
+  void reset() {
+<span class="fc" id="L70">    generation = Long.MIN_VALUE;</span>
+<span class="fc" id="L71">    tones.clear();</span>
+<span class="fc" id="L72">    offset.reset();</span>
+<span class="fc" id="L73">  }</span>
+
+  private double anchoredPhase(SignalModelSnapshot snapshot, ToneEstimate tone) {
+<span class="fc" id="L76">    double elapsed = snapshot.firstFrameIndex() / snapshot.sampleRate() - originSeconds;</span>
+<span class="fc" id="L77">    double turns = Math.IEEEremainder(tone.frequencyHz() * elapsed, 1);</span>
+<span class="fc" id="L78">    return wrappedPhase(tone.phaseRadians() - 2 * Math.PI * turns);</span>
+  }
+
+  private static String amplitude(double value) {
+<span class="fc bfc" id="L82" title="All 2 branches covered.">    return String.format(Locale.GERMAN, &quot;%9.3f&quot;, value == 0 ? 0 : value);</span>
+  }
+
+  private static double wrappedPhase(double phase) {
+<span class="fc" id="L86">    return Math.atan2(Math.sin(phase), Math.cos(phase));</span>
+  }
+
+  private static String subscript(int id) {
+<span class="fc" id="L90">    String digits = Integer.toString(id);</span>
+<span class="fc" id="L91">    StringBuilder result = new StringBuilder(digits.length());</span>
+<span class="fc bfc" id="L92" title="All 2 branches covered.">    for (int i = 0; i &lt; digits.length(); i++) {</span>
+<span class="fc" id="L93">      result.append((char) ('₀' + digits.charAt(i) - '0'));</span>
+    }
+<span class="fc" id="L95">    return result.toString();</span>
+  }
+
+<span class="fc" id="L98">  private static final class DisplayTone {</span>
+<span class="fc" id="L99">    private final DisplayNumber amplitude = new DisplayNumber();</span>
+<span class="fc" id="L100">    private final DisplayNumber frequency = new DisplayNumber();</span>
+<span class="fc" id="L101">    private final DisplayAngle phase = new DisplayAngle();</span>
+  }
+
+  private static final class DisplayAngle {
+    private double displayed;
+    private boolean initialized;
+
+    private double observe(double phase) {
+<span class="fc bfc" id="L109" title="All 4 branches covered.">      if (!initialized || Math.abs(wrappedPhase(phase - displayed)) &gt;= 0.0075) {</span>
+<span class="fc" id="L110">        displayed = Math.rint(phase / 0.01) * 0.01;</span>
+<span class="fc" id="L111">        initialized = true;</span>
+      }
+<span class="fc" id="L113">      return displayed;</span>
+    }
+  }
+
+  private static final class DisplayNumber {
+    private double displayed;
+    private boolean initialized;
+
+    private double observe(double value, double step) {
+<span class="fc bfc" id="L122" title="All 4 branches covered.">      if (!initialized || Math.abs(value - displayed) &gt;= 0.75 * step) {</span>
+<span class="fc" id="L123">        displayed = Math.rint(value / step) * step;</span>
+<span class="fc" id="L124">        initialized = true;</span>
+      }
+<span class="fc" id="L126">      return displayed;</span>
+    }
+
+    private void reset() {
+<span class="fc" id="L130">      initialized = false;</span>
+<span class="fc" id="L131">    }</span>
+  }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

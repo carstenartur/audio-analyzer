@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DopplerCurveFit.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Audio Analyzer Signal Model</a> &gt; <a href="index.source.html" class="el_package">org.hammer.audio.signalmodel.doppler</a> &gt; <span class="el_source">DopplerCurveFit.java</span></div><h1>DopplerCurveFit.java</h1><pre class="source lang-java linenums">package org.hammer.audio.signalmodel.doppler;
+
+import java.util.List;
+import java.util.Optional;
+
+/** Bounded variable projection: only passage time and log transition width are nonlinear. */
+final class DopplerCurveFit {
+  private static final int GRID_INTERVALS = 24;
+  private static final int REFINEMENT_ROUNDS = 80;
+
+  private DopplerCurveFit() {
+    // Stateless bounded numerical fitting helpers.
+  }
+
+<span class="fc" id="L15">  record Fit(double passageTime, double width, double centreHz, double shiftHz, double error) {</span>
+    double beta() {
+<span class="fc" id="L17">      return shiftHz / centreHz;</span>
+    }
+
+    DopplerPassByModel model(double soundSpeed) {
+<span class="fc" id="L21">      double beta = beta();</span>
+<span class="fc" id="L22">      double speed = soundSpeed * beta;</span>
+<span class="fc" id="L23">      return new DopplerPassByModel(</span>
+          speed,
+<span class="fc" id="L25">          speed * width / Math.sqrt(1 - beta * beta),</span>
+          passageTime,
+          centreHz * (1 - beta * beta),
+          soundSpeed);
+    }
+  }
+
+<span class="fc" id="L32">  static final class Work {</span>
+    private int candidateEvaluations;
+
+    int evaluations() {
+<span class="fc" id="L36">      return candidateEvaluations;</span>
+    }
+  }
+
+  static Optional&lt;Fit&gt; search(
+      List&lt;FrequencyObservation&gt; observations, DopplerSpeedEstimator.Options options, Work work) {
+<span class="fc" id="L42">    Search search = new Search(observations, options, work);</span>
+<span class="fc" id="L43">    Fit best = search.coarse();</span>
+<span class="pc bpc" id="L44" title="1 of 4 branches missed.">    if (best == null || Thread.currentThread().isInterrupted()) {</span>
+<span class="fc" id="L45">      return Optional.empty();</span>
+    }
+<span class="fc" id="L47">    best = search.refine(best);</span>
+<span class="pc bpc" id="L48" title="1 of 2 branches missed.">    return Thread.currentThread().isInterrupted() ? Optional.empty() : Optional.of(best);</span>
+  }
+
+  private static final class Search {
+    private final List&lt;FrequencyObservation&gt; observations;
+    private final DopplerSpeedEstimator.Options options;
+    private final Work work;
+    private final double origin;
+    private final double span;
+    private final double minimumWidth;
+
+    Search(
+<span class="fc" id="L60">        List&lt;FrequencyObservation&gt; observations, DopplerSpeedEstimator.Options options, Work work) {</span>
+<span class="fc" id="L61">      this.observations = observations;</span>
+<span class="fc" id="L62">      this.options = options;</span>
+<span class="fc" id="L63">      this.work = work;</span>
+<span class="fc" id="L64">      origin = observations.getFirst().timeSeconds();</span>
+<span class="fc" id="L65">      span = observations.getLast().timeSeconds() - origin;</span>
+<span class="fc" id="L66">      double gap = Double.POSITIVE_INFINITY;</span>
+<span class="fc bfc" id="L67" title="All 2 branches covered.">      for (int i = 1; i &lt; observations.size(); i++) {</span>
+<span class="fc" id="L68">        gap =</span>
+<span class="fc" id="L69">            Math.min(</span>
+<span class="fc" id="L70">                gap, observations.get(i).timeSeconds() - observations.get(i - 1).timeSeconds());</span>
+      }
+<span class="fc" id="L72">      minimumWidth = Math.max(span / 100, 2 * gap);</span>
+<span class="fc" id="L73">    }</span>
+
+    Fit coarse() {
+<span class="fc" id="L76">      Fit best = null;</span>
+<span class="fc" id="L77">      double logWidthRange = Math.log(span / minimumWidth);</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">      for (int t = 0; t &lt;= GRID_INTERVALS; t++) {</span>
+<span class="fc bfc" id="L79" title="All 2 branches covered.">        if (Thread.currentThread().isInterrupted()) {</span>
+<span class="fc" id="L80">          return null;</span>
+        }
+<span class="fc bfc" id="L82" title="All 2 branches covered.">        for (int w = 0; w &lt;= GRID_INTERVALS; w++) {</span>
+<span class="fc" id="L83">          double time = span * t / GRID_INTERVALS;</span>
+<span class="fc" id="L84">          double width = minimumWidth * Math.exp(logWidthRange * w / GRID_INTERVALS);</span>
+<span class="fc" id="L85">          best = better(best, profile(time, width));</span>
+        }
+      }
+<span class="fc" id="L88">      return best;</span>
+    }
+
+    Fit refine(Fit initial) {
+<span class="fc" id="L92">      Fit best = initial;</span>
+<span class="fc" id="L93">      double timeStep = span / GRID_INTERVALS;</span>
+<span class="fc" id="L94">      double logStep = Math.log(span / minimumWidth) / GRID_INTERVALS;</span>
+<span class="fc bfc" id="L95" title="All 2 branches covered.">      for (int round = 0; round &lt; REFINEMENT_ROUNDS; round++) {</span>
+<span class="pc bpc" id="L96" title="1 of 2 branches missed.">        if (Thread.currentThread().isInterrupted()) {</span>
+<span class="nc" id="L97">          return best;</span>
+        }
+<span class="fc" id="L99">        Fit next = neighbors(best, timeStep, logStep);</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">        if (next.error() &gt;= best.error()) {</span>
+<span class="fc" id="L101">          timeStep *= 0.5;</span>
+<span class="fc" id="L102">          logStep *= 0.5;</span>
+        } else {
+<span class="fc" id="L104">          best = next;</span>
+        }
+      }
+<span class="fc" id="L107">      return best;</span>
+    }
+
+    private Fit neighbors(Fit best, double timeStep, double logStep) {
+<span class="fc" id="L111">      Fit next = best;</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">      for (int t = -1; t &lt;= 1; t++) {</span>
+<span class="fc bfc" id="L113" title="All 2 branches covered.">        for (int w = -1; w &lt;= 1; w++) {</span>
+<span class="fc bfc" id="L114" title="All 4 branches covered.">          if (t != 0 || w != 0) {</span>
+<span class="fc" id="L115">            double time = best.passageTime() - origin + t * timeStep;</span>
+<span class="fc" id="L116">            double width = best.width() * Math.exp(w * logStep);</span>
+<span class="pc bpc" id="L117" title="2 of 8 branches missed.">            if (time &gt;= 0 &amp;&amp; time &lt;= span &amp;&amp; width &gt;= minimumWidth &amp;&amp; width &lt;= span) {</span>
+<span class="fc" id="L118">              next = better(next, profile(time, width));</span>
+            }
+          }
+        }
+      }
+<span class="fc" id="L123">      return next;</span>
+    }
+
+    private Fit profile(double time, double width) {
+<span class="fc" id="L127">      work.candidateEvaluations++;</span>
+<span class="fc" id="L128">      double meanShape = 0;</span>
+<span class="fc" id="L129">      double meanFrequency = 0;</span>
+<span class="fc" id="L130">      int count = 0;</span>
+<span class="fc bfc" id="L131" title="All 2 branches covered.">      for (FrequencyObservation point : observations) {</span>
+<span class="fc" id="L132">        count++;</span>
+<span class="fc" id="L133">        meanShape += (shape(point.timeSeconds() - origin - time, width) - meanShape) / count;</span>
+<span class="fc" id="L134">        meanFrequency += (point.frequencyHz() - meanFrequency) / count;</span>
+<span class="fc" id="L135">      }</span>
+<span class="fc" id="L136">      double shapeVariance = 0;</span>
+<span class="fc" id="L137">      double covariance = 0;</span>
+<span class="fc bfc" id="L138" title="All 2 branches covered.">      for (FrequencyObservation point : observations) {</span>
+<span class="fc" id="L139">        double delta = shape(point.timeSeconds() - origin - time, width) - meanShape;</span>
+<span class="fc" id="L140">        shapeVariance += delta * delta;</span>
+<span class="fc" id="L141">        covariance += delta * (point.frequencyHz() - meanFrequency);</span>
+<span class="fc" id="L142">      }</span>
+<span class="pc bpc" id="L143" title="1 of 2 branches missed.">      if (shapeVariance &lt; observations.size() * 1.0e-12) {</span>
+<span class="nc" id="L144">        return null;</span>
+      }
+<span class="fc" id="L146">      double shift = -covariance / shapeVariance;</span>
+<span class="fc" id="L147">      double centre = meanFrequency + shift * meanShape;</span>
+<span class="fc" id="L148">      double speed = options.soundSpeedMetresPerSecond() * shift / centre;</span>
+<span class="pc bpc" id="L149" title="2 of 4 branches missed.">      if (!Double.isFinite(speed)</span>
+          || centre &lt;= 0
+<span class="fc bfc" id="L151" title="All 2 branches covered.">          || speed &lt; options.minimumSpeedMetresPerSecond()</span>
+<span class="pc bpc" id="L152" title="1 of 2 branches missed.">          || speed &gt; options.maximumSpeedMetresPerSecond()) {</span>
+<span class="fc" id="L153">        return null;</span>
+      }
+<span class="fc" id="L155">      double error = 0;</span>
+<span class="fc bfc" id="L156" title="All 2 branches covered.">      for (FrequencyObservation point : observations) {</span>
+<span class="fc" id="L157">        double predicted = centre - shift * shape(point.timeSeconds() - origin - time, width);</span>
+<span class="fc" id="L158">        double residual = point.frequencyHz() - predicted;</span>
+<span class="fc" id="L159">        error += residual * residual;</span>
+<span class="fc" id="L160">      }</span>
+<span class="pc bpc" id="L161" title="1 of 2 branches missed.">      return Double.isFinite(error) ? new Fit(origin + time, width, centre, shift, error) : null;</span>
+    }
+  }
+
+  private static double shape(double offset, double width) {
+<span class="fc" id="L166">    return offset / Math.hypot(offset, width);</span>
+  }
+
+  private static Fit better(Fit first, Fit second) {
+<span class="fc bfc" id="L170" title="All 6 branches covered.">    return second != null &amp;&amp; (first == null || second.error() &lt; first.error()) ? second : first;</span>
+  }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

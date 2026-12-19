@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DopplerAudioExperiment.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Audio Analyzer Signal Model</a> &gt; <a href="index.source.html" class="el_package">org.hammer.audio.signalmodel.doppler</a> &gt; <span class="el_source">DopplerAudioExperiment.java</span></div><h1>DopplerAudioExperiment.java</h1><pre class="source lang-java linenums">package org.hammer.audio.signalmodel.doppler;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Random;
+import org.hammer.audio.signalmodel.SignalFrame;
+import org.hammer.audio.signalmodel.SignalModelSettings;
+import org.hammer.audio.signalmodel.SignalModelSnapshot;
+import org.hammer.audio.signalmodel.TonalModelFitter;
+import org.hammer.audio.signalmodel.ToneEstimate;
+
+/**
+ * Bounded PCM-to-ridge-to-Doppler experiment using the same tonal fitter as live signal analysis.
+ *
+ * &lt;p&gt;The synthetic demo supplies only PCM to the estimator. Its known generating parameters are
+ * never passed to the frequency extractor, speed fit, or waveform reconstruction. Run this work
+ * outside audio callbacks and outside Swing's event dispatch thread.
+ */
+<span class="fc" id="L23">public final class DopplerAudioExperiment {</span>
+  public static final double DEMO_SAMPLE_RATE_HZ = 16_000;
+  public static final int WINDOW_SAMPLES = 1_024;
+  public static final int HOP_SAMPLES = 512;
+  public static final double MAXIMUM_WINDOW_RELATIVE_ERROR = 0.35;
+  private static final int MAXIMUM_PCM_SAMPLES = 1_000_000;
+
+  /**
+   * Full-recording reconstruction from the fitted Doppler phase and fitted linear coefficients.
+   *
+   * @param model reconstructed PCM with fitted offset, amplitude and phase
+   * @param residual original minus reconstructed PCM, with the same scale and length
+   * @param relativeError full-recording RMS residual divided by original RMS
+   */
+  public record Reconstruction(double[] model, double[] residual, double relativeError) {
+<span class="fc" id="L38">    public Reconstruction {</span>
+<span class="fc" id="L39">      Objects.requireNonNull(model, &quot;model&quot;);</span>
+<span class="fc" id="L40">      Objects.requireNonNull(residual, &quot;residual&quot;);</span>
+<span class="pc bpc" id="L41" title="3 of 6 branches missed.">      if (model.length != residual.length || !Double.isFinite(relativeError) || relativeError &lt; 0) {</span>
+<span class="nc" id="L42">        throw new IllegalArgumentException(&quot;Expected aligned, finite reconstruction diagnostics&quot;);</span>
+      }
+<span class="fc" id="L44">      model = model.clone();</span>
+<span class="fc" id="L45">      residual = residual.clone();</span>
+<span class="fc" id="L46">    }</span>
+
+    @Override
+    public double[] model() {
+<span class="fc" id="L50">      return model.clone();</span>
+    }
+
+    @Override
+    public double[] residual() {
+<span class="fc" id="L55">      return residual.clone();</span>
+    }
+  }
+
+  /**
+   * Immutable experiment result; rejected speed fits expose no reconstructed Doppler waveform.
+   *
+   * @param sampleRateHz original PCM sampling rate
+   * @param observations ridge points measured from short PCM windows
+   * @param estimate conditional speed estimate or explicit rejection
+   * @param original copied input PCM for aligned comparison and playback
+   * @param reconstruction optional model and residual inferred from the PCM
+   * @param rejectedWindows number of windows withheld by the tonal quality or tracking gate
+   */
+  public record Result(
+      double sampleRateHz,
+      List&lt;FrequencyObservation&gt; observations,
+      DopplerSpeedEstimator.Result estimate,
+      double[] original,
+      Optional&lt;Reconstruction&gt; reconstruction,
+      int rejectedWindows) {
+<span class="fc" id="L76">    public Result {</span>
+<span class="fc" id="L77">      Objects.requireNonNull(estimate, &quot;estimate&quot;);</span>
+<span class="fc" id="L78">      Objects.requireNonNull(reconstruction, &quot;reconstruction&quot;);</span>
+<span class="fc" id="L79">      observations = List.copyOf(observations);</span>
+<span class="fc" id="L80">      original = original.clone();</span>
+<span class="pc bpc" id="L81" title="3 of 6 branches missed.">      if (rejectedWindows &lt; 0 || !Double.isFinite(sampleRateHz) || sampleRateHz &lt;= 0) {</span>
+<span class="nc" id="L82">        throw new IllegalArgumentException(&quot;Invalid experiment diagnostics&quot;);</span>
+      }
+<span class="pc bpc" id="L84" title="1 of 4 branches missed.">      if (estimate.model().isEmpty() &amp;&amp; reconstruction.isPresent()) {</span>
+<span class="nc" id="L85">        throw new IllegalArgumentException(&quot;Rejected Doppler fits cannot expose a reconstruction&quot;);</span>
+      }
+<span class="fc" id="L87">    }</span>
+
+    @Override
+    public double[] original() {
+<span class="fc" id="L91">      return original.clone();</span>
+    }
+  }
+
+  /** Analyze copied, mono PCM at its original sampling rate; time zero is the first sample. */
+  public Result analyze(double[] pcm, double sampleRateHz) {
+<span class="fc" id="L97">    return analyze(pcm, sampleRateHz, DopplerSpeedEstimator.Options.defaults());</span>
+  }
+
+  /**
+   * Extract a single tracked ridge in 100–2000 Hz, then fit a conditional constant-source model. At
+   * most one million finite PCM samples are accepted. No resampling or prior truth is used.
+   */
+  public Result analyze(double[] pcm, double sampleRateHz, DopplerSpeedEstimator.Options options) {
+<span class="fc" id="L105">    Objects.requireNonNull(pcm, &quot;pcm&quot;);</span>
+<span class="fc" id="L106">    Objects.requireNonNull(options, &quot;options&quot;);</span>
+<span class="pc bpc" id="L107" title="2 of 8 branches missed.">    if (!Double.isFinite(sampleRateHz)</span>
+        || sampleRateHz &lt; 8_000
+        || sampleRateHz &gt; 192_000
+        || pcm.length &gt; MAXIMUM_PCM_SAMPLES) {
+<span class="fc" id="L111">      throw new IllegalArgumentException(&quot;Expected 8–192 kHz PCM with at most one million samples&quot;);</span>
+    }
+<span class="fc" id="L113">    double[] original = pcm.clone();</span>
+<span class="fc bfc" id="L114" title="All 2 branches covered.">    for (double value : original) {</span>
+<span class="fc bfc" id="L115" title="All 2 branches covered.">      if (!Double.isFinite(value)) {</span>
+<span class="fc" id="L116">        throw new IllegalArgumentException(&quot;PCM samples must be finite&quot;);</span>
+      }
+    }
+<span class="fc" id="L119">    SignalModelSettings settings =</span>
+        new SignalModelSettings(WINDOW_SAMPLES, HOP_SAMPLES, 1, 100, 2_000, 0);
+<span class="fc" id="L121">    TonalModelFitter fitter = new TonalModelFitter(settings);</span>
+<span class="fc" id="L122">    List&lt;FrequencyObservation&gt; observations = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L123">    SignalModelSnapshot previous = null;</span>
+<span class="fc" id="L124">    int trackedId = -1;</span>
+<span class="fc" id="L125">    int rejected = 0;</span>
+<span class="fc" id="L126">    for (int first = 0;</span>
+<span class="fc bfc" id="L127" title="All 4 branches covered.">        first + WINDOW_SAMPLES &lt;= original.length &amp;&amp; !Thread.currentThread().isInterrupted();</span>
+<span class="fc" id="L128">        first += HOP_SAMPLES) {</span>
+<span class="fc" id="L129">      SignalFrame frame = new SignalFrame(0, first, sampleRateHz, 0, 0);</span>
+<span class="fc" id="L130">      SignalModelSnapshot snapshot =</span>
+<span class="fc" id="L131">          fitter.fit(frame, Arrays.copyOfRange(original, first, first + WINDOW_SAMPLES), previous);</span>
+<span class="fc" id="L132">      Optional&lt;ToneEstimate&gt; tone =</span>
+<span class="fc" id="L133">          snapshot.tones().stream().max(Comparator.comparingDouble(ToneEstimate::amplitude));</span>
+<span class="fc bfc" id="L134" title="All 2 branches covered.">      if (tone.isPresent()</span>
+<span class="pc bpc" id="L135" title="1 of 2 branches missed.">          &amp;&amp; snapshot.relativeError() &lt;= MAXIMUM_WINDOW_RELATIVE_ERROR</span>
+<span class="fc" id="L136">          &amp;&amp; snapshot.residualRms()</span>
+<span class="pc bpc" id="L137" title="1 of 4 branches missed.">              &lt;= MAXIMUM_WINDOW_RELATIVE_ERROR * tone.orElseThrow().amplitude() / Math.sqrt(2)</span>
+<span class="pc bpc" id="L138" title="1 of 2 branches missed.">          &amp;&amp; (trackedId &lt; 0 || tone.orElseThrow().id() == trackedId)) {</span>
+<span class="fc" id="L139">        trackedId = tone.orElseThrow().id();</span>
+<span class="fc" id="L140">        double midpoint = (first + (WINDOW_SAMPLES - 1) * 0.5) / sampleRateHz;</span>
+<span class="fc" id="L141">        observations.add(new FrequencyObservation(midpoint, tone.orElseThrow().frequencyHz()));</span>
+<span class="fc" id="L142">      } else {</span>
+<span class="fc" id="L143">        rejected++;</span>
+      }
+<span class="fc" id="L145">      previous = snapshot;</span>
+    }
+    DopplerSpeedEstimator.Result estimate =
+<span class="fc bfc" id="L148" title="All 2 branches covered.">        Thread.currentThread().isInterrupted()</span>
+<span class="fc" id="L149">            ? cancelled(observations.size())</span>
+<span class="fc" id="L150">            : new DopplerSpeedEstimator().estimate(observations, options);</span>
+<span class="fc" id="L151">    Optional&lt;Reconstruction&gt; reconstruction =</span>
+<span class="fc" id="L152">        estimate.model().flatMap(model -&gt; reconstruct(original, sampleRateHz, model));</span>
+<span class="fc bfc" id="L153" title="All 2 branches covered.">    if (Thread.currentThread().isInterrupted()) {</span>
+<span class="fc" id="L154">      estimate = cancelled(observations.size());</span>
+<span class="fc" id="L155">      reconstruction = Optional.empty();</span>
+    }
+<span class="fc" id="L157">    return new Result(sampleRateHz, observations, estimate, original, reconstruction, rejected);</span>
+  }
+
+  /** Four seconds of a 72 km/h, five-metre pass-by, analyzed from generated PCM only. */
+  public Result syntheticDemo() {
+<span class="fc" id="L162">    return syntheticDemo(0, 71_827);</span>
+  }
+
+  /** Adds seeded PCM Gaussian noise before invoking precisely the same user-PCM analysis path. */
+  public Result syntheticDemo(double noiseStandardDeviation, long seed) {
+<span class="pc bpc" id="L167" title="2 of 4 branches missed.">    if (!Double.isFinite(noiseStandardDeviation) || noiseStandardDeviation &lt; 0) {</span>
+<span class="nc" id="L168">      throw new IllegalArgumentException(&quot;PCM noise deviation must be finite and nonnegative&quot;);</span>
+    }
+<span class="fc" id="L170">    int sampleCount = (int) (DEMO_SAMPLE_RATE_HZ * DopplerDemo.DURATION_SECONDS);</span>
+<span class="fc" id="L171">    double[] pcm = DopplerDemo.standardModel().samples(0, sampleCount, DEMO_SAMPLE_RATE_HZ, 0.37);</span>
+<span class="fc" id="L172">    Random random = new Random(seed);</span>
+<span class="fc bfc" id="L173" title="All 2 branches covered.">    for (int i = 0; i &lt; pcm.length; i++) {</span>
+<span class="fc" id="L174">      pcm[i] += noiseStandardDeviation * random.nextGaussian();</span>
+    }
+<span class="fc" id="L176">    return analyze(pcm, DEMO_SAMPLE_RATE_HZ);</span>
+  }
+
+  private static Optional&lt;Reconstruction&gt; reconstruct(
+      double[] original, double sampleRateHz, DopplerPassByModel model) {
+<span class="fc" id="L181">    double[] cosine = new double[original.length];</span>
+<span class="fc" id="L182">    double[] sine = new double[original.length];</span>
+<span class="fc" id="L183">    double meanOriginal = 0;</span>
+<span class="fc" id="L184">    double meanCosine = 0;</span>
+<span class="fc" id="L185">    double meanSine = 0;</span>
+<span class="fc bfc" id="L186" title="All 2 branches covered.">    for (int i = 0; i &lt; original.length; i++) {</span>
+<span class="pc bpc" id="L187" title="1 of 4 branches missed.">      if (i % WINDOW_SAMPLES == 0 &amp;&amp; Thread.currentThread().isInterrupted()) {</span>
+<span class="nc" id="L188">        return Optional.empty();</span>
+      }
+<span class="fc" id="L190">      cosine[i] = model.sample(i / sampleRateHz, 0);</span>
+<span class="fc" id="L191">      sine[i] = model.sample(i / sampleRateHz, -Math.PI * 0.5);</span>
+<span class="fc" id="L192">      meanOriginal += (original[i] - meanOriginal) / (i + 1);</span>
+<span class="fc" id="L193">      meanCosine += (cosine[i] - meanCosine) / (i + 1);</span>
+<span class="fc" id="L194">      meanSine += (sine[i] - meanSine) / (i + 1);</span>
+    }
+<span class="fc" id="L196">    double cosineSquare = 0;</span>
+<span class="fc" id="L197">    double sineSquare = 0;</span>
+<span class="fc" id="L198">    double cosineSine = 0;</span>
+<span class="fc" id="L199">    double cosineSignal = 0;</span>
+<span class="fc" id="L200">    double sineSignal = 0;</span>
+<span class="fc bfc" id="L201" title="All 2 branches covered.">    for (int i = 0; i &lt; original.length; i++) {</span>
+<span class="fc" id="L202">      double dc = cosine[i] - meanCosine;</span>
+<span class="fc" id="L203">      double ds = sine[i] - meanSine;</span>
+<span class="fc" id="L204">      double dy = original[i] - meanOriginal;</span>
+<span class="fc" id="L205">      cosineSquare += dc * dc;</span>
+<span class="fc" id="L206">      sineSquare += ds * ds;</span>
+<span class="fc" id="L207">      cosineSine += dc * ds;</span>
+<span class="fc" id="L208">      cosineSignal += dc * dy;</span>
+<span class="fc" id="L209">      sineSignal += ds * dy;</span>
+    }
+<span class="fc" id="L211">    double determinant = cosineSquare * sineSquare - cosineSine * cosineSine;</span>
+<span class="pc bpc" id="L212" title="2 of 4 branches missed.">    if (!Double.isFinite(determinant) || determinant &lt;= 1e-10 * cosineSquare * sineSquare) {</span>
+<span class="nc" id="L213">      return Optional.empty();</span>
+    }
+<span class="fc" id="L215">    double cosineCoefficient = (cosineSignal * sineSquare - sineSignal * cosineSine) / determinant;</span>
+<span class="fc" id="L216">    double sineCoefficient = (sineSignal * cosineSquare - cosineSignal * cosineSine) / determinant;</span>
+<span class="fc" id="L217">    double offset = meanOriginal - cosineCoefficient * meanCosine - sineCoefficient * meanSine;</span>
+<span class="fc" id="L218">    double[] reconstructed = new double[original.length];</span>
+<span class="fc" id="L219">    double[] residual = new double[original.length];</span>
+<span class="fc" id="L220">    double energy = 0;</span>
+<span class="fc" id="L221">    double error = 0;</span>
+<span class="fc bfc" id="L222" title="All 2 branches covered.">    for (int i = 0; i &lt; original.length; i++) {</span>
+<span class="fc" id="L223">      reconstructed[i] = offset + cosineCoefficient * cosine[i] + sineCoefficient * sine[i];</span>
+<span class="fc" id="L224">      residual[i] = original[i] - reconstructed[i];</span>
+<span class="fc" id="L225">      energy += original[i] * original[i];</span>
+<span class="fc" id="L226">      error += residual[i] * residual[i];</span>
+    }
+<span class="fc" id="L228">    return Optional.of(</span>
+<span class="fc" id="L229">        new Reconstruction(reconstructed, residual, Math.sqrt(error / Math.max(energy, 1e-20))));</span>
+  }
+
+  private static DopplerSpeedEstimator.Result cancelled(int count) {
+<span class="fc" id="L233">    return new DopplerSpeedEstimator.Result(</span>
+        DopplerSpeedEstimator.Status.CANCELLED,
+<span class="fc" id="L235">        Optional.empty(),</span>
+<span class="fc" id="L236">        new DopplerSpeedEstimator.Diagnostics(count, Double.NaN, 0, 0, Optional.empty(), 0));</span>
+  }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>
