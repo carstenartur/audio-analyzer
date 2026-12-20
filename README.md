@@ -231,3 +231,11 @@ reusing settings. Call settings.render on new samples or edit the four values.
 The 320-point search assumes a fixed shelf, instantaneous compressor, tanh drive
 and a single feedback comb as a simple reverb model. It cannot infer arbitrary
 plugin order, compensate latency or prove a unique physical chain. Use short clips.
+
+In the desktop app select **File → Identify reference effects**. Supply UTF-8 CSV
+without a header, one sample per row in the order dry, processed, validation dry,
+validation processed. Use decimal points and the same rate for both pairs.
+Keep at least 100 ms and at most 96,000 rows. Edit the four parameters and
+recalculate validation error. Repeated tuning on this pair requires a fresh
+holdout before reporting a final score. ReferenceEffectsDialogTest uses a
+noisy synthetic probe between grid points and a second independent signal.

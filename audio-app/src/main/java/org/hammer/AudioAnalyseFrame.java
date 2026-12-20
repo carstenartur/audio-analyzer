@@ -257,6 +257,9 @@ public class AudioAnalyseFrame extends JFrame {
 
     JMenu mnFile = new JMenu("File");
     menuBar.add(mnFile);
+    JMenuItem identifyEffects = new JMenuItem("Identify reference effects...");
+    identifyEffects.addActionListener(event -> ReferenceEffectsDialog.open(this));
+    mnFile.add(identifyEffects);
 
     mntmStart.setToolTipText("Start or stop audio input");
     mntmStart.addActionListener(this::toggleAudioStartStop);
