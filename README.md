@@ -221,3 +221,13 @@ The current source uses [Regelsuche 0.5.5](https://doi.org/10.5281/zenodo.251415
 [Audio Analyzer 0.1.0](https://doi.org/10.5281/zenodo.25135591) used [0.5.5-preview.3](https://github.com/carstenartur/Regelsuche/tree/9138b62f93bc3d7d07f7c9f567021cccb3f15186/maven). Use that pinned build when reproducing experiments from this release. See [citation guidance](CITATION.md).
 
 Audio Analyzer is licensed under the [MIT License](LICENSE).
+
+### Offline reference effects
+
+Use `ReferenceEffects.identify(dry, wet, checkDry, checkWet, sampleRate)` in audio-dsp
+with two independent, aligned mono probe pairs. Include low tones, transients,
+quiet sections and a tail. Compare validationMse to bypassValidationMse before
+reusing settings. Call settings.render on new samples or edit the four values.
+The 320-point search assumes a fixed shelf, instantaneous compressor, tanh drive
+and a single feedback comb as a simple reverb model. It cannot infer arbitrary
+plugin order, compensate latency or prove a unique physical chain. Use short clips.
