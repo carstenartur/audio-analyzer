@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReferenceEffects.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Audio Analyzer DSP and Analysis</a> &gt; <a href="index.source.html" class="el_package">org.hammer.audio.dsp</a> &gt; <span class="el_source">ReferenceEffects.java</span></div><h1>ReferenceEffects.java</h1><pre class="source lang-java linenums">package org.hammer.audio.dsp;
+
+/** Offline identification from two time-aligned mono probe pairs. */
+public final class ReferenceEffects {
+  private ReferenceEffects() {
+    // Utility class.
+  }
+
+  /**
+   * Editable effect chain.
+   *
+   * @param bass linear low shelf gain
+   * @param ratio compression ratio above 0.4
+   * @param drive soft distortion amount
+   * @param feedback feedback at 31 ms
+   */
+  public record Settings(double bass, double ratio, double drive, double feedback) {
+<span class="fc" id="L18">    public Settings {</span>
+<span class="pc bpc" id="L19" title="8 of 16 branches missed.">      if (!(bass &gt;= 0.25</span>
+          &amp;&amp; bass &lt;= 4
+          &amp;&amp; ratio &gt;= 1
+          &amp;&amp; ratio &lt;= 8
+          &amp;&amp; drive &gt;= 0
+          &amp;&amp; drive &lt;= 5
+          &amp;&amp; feedback &gt;= 0
+          &amp;&amp; feedback &lt;= 0.75)) {
+<span class="nc" id="L27">        throw new IllegalArgumentException(&quot;Invalid settings&quot;);</span>
+      }
+<span class="fc" id="L29">    }</span>
+
+    public double[] render(double[] dry, int rate) {
+<span class="pc bpc" id="L32" title="2 of 4 branches missed.">      if (rate &lt; 8000 || rate &gt; 384000) {</span>
+<span class="nc" id="L33">        throw new IllegalArgumentException(&quot;Invalid sample rate&quot;);</span>
+      }
+<span class="fc" id="L35">      int delay = (int) Math.round(rate * 0.031);</span>
+<span class="fc" id="L36">      double alpha = -Math.expm1(-2 * Math.PI * 250 / rate);</span>
+<span class="fc" id="L37">      double low = 0;</span>
+<span class="fc" id="L38">      double[] wet = new double[dry.length];</span>
+<span class="fc bfc" id="L39" title="All 2 branches covered.">      for (int i = 0; i &lt; dry.length; ++i) {</span>
+<span class="fc" id="L40">        low += alpha * (dry[i] - low);</span>
+<span class="fc" id="L41">        double sample = dry[i] + (bass - 1) * low;</span>
+<span class="fc bfc" id="L42" title="All 4 branches covered.">        if (Math.abs(sample) &gt; 0.4 &amp;&amp; ratio &gt; 1) {</span>
+<span class="fc" id="L43">          sample = Math.copySign(0.4 + (Math.abs(sample) - 0.4) / ratio, sample);</span>
+        }
+<span class="fc bfc" id="L45" title="All 2 branches covered.">        if (drive &gt; 0) {</span>
+<span class="fc" id="L46">          sample = Math.tanh(drive * sample) / drive;</span>
+        }
+<span class="fc bfc" id="L48" title="All 2 branches covered.">        wet[i] = sample + (i &gt;= delay ? feedback * wet[i - delay] : 0);</span>
+      }
+<span class="fc" id="L50">      return wet;</span>
+    }
+  }
+
+  /**
+   * Independent validation of a fitted chain.
+   *
+   * @param settings best training candidate
+   * @param trainingMse mean square error on the training pair
+   * @param validationMse mean square error on the second pair
+   * @param bypassValidationMse error of the unprocessed second probe
+   */
+<span class="fc" id="L62">  public record Fit(</span>
+      Settings settings, double trainingMse, double validationMse, double bypassValidationMse) {
+    // Immutable measurement.
+  }
+
+  private static double mse(double[] a, double[] b) {
+<span class="fc" id="L68">    double sum = 0;</span>
+<span class="fc bfc" id="L69" title="All 2 branches covered.">    for (int i = 0; i &lt; a.length; i++) {</span>
+<span class="fc" id="L70">      double delta = a[i] - b[i];</span>
+<span class="fc" id="L71">      sum += delta * delta;</span>
+    }
+<span class="fc" id="L73">    return sum / a.length;</span>
+  }
+
+  private static void validate(double[] dry, double[] wet, int rate) {
+<span class="pc bpc" id="L77" title="1 of 4 branches missed.">    if (dry.length != wet.length || dry.length &lt; rate / 10) {</span>
+<span class="fc" id="L78">      throw new IllegalArgumentException(&quot;Expected aligned probes of at least 100 ms&quot;);</span>
+    }
+<span class="fc" id="L80">    double energy = 0;</span>
+<span class="fc bfc" id="L81" title="All 2 branches covered.">    for (int i = 0; i &lt; dry.length; i++) {</span>
+<span class="pc bpc" id="L82" title="1 of 4 branches missed.">      if (!(Math.abs(dry[i]) &lt;= 1 &amp;&amp; Math.abs(wet[i]) &lt;= 32)) {</span>
+<span class="fc" id="L83">        throw new IllegalArgumentException(&quot;Invalid amplitude&quot;);</span>
+      }
+<span class="fc" id="L85">      energy += dry[i] * dry[i];</span>
+    }
+<span class="fc bfc" id="L87" title="All 2 branches covered.">    if (energy == 0) {</span>
+<span class="fc" id="L88">      throw new IllegalArgumentException(&quot;Silent probe&quot;);</span>
+    }
+<span class="fc" id="L90">  }</span>
+
+  public static Fit identify(
+      double[] dry, double[] wet, double[] checkDry, double[] checkWet, int rate) {
+<span class="fc" id="L94">    validate(dry, wet, rate);</span>
+<span class="fc" id="L95">    validate(checkDry, checkWet, rate);</span>
+<span class="fc" id="L96">    Settings best = new Settings(1, 1, 0, 0);</span>
+<span class="fc" id="L97">    double error = mse(dry, wet);</span>
+<span class="fc bfc" id="L98" title="All 2 branches covered.">    for (double bass : new double[] {1, 0.5, 1.5, 2}) {</span>
+<span class="fc bfc" id="L99" title="All 2 branches covered.">      for (double ratio : new double[] {1, 2, 4, 8}) {</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">        for (double drive : new double[] {0, 0.5, 1, 2, 4}) {</span>
+<span class="fc bfc" id="L101" title="All 2 branches covered.">          for (double feedback : new double[] {0, 0.15, 0.3, 0.5}) {</span>
+<span class="fc" id="L102">            Settings candidate = new Settings(bass, ratio, drive, feedback);</span>
+<span class="fc" id="L103">            double loss = mse(candidate.render(dry, rate), wet);</span>
+<span class="fc bfc" id="L104" title="All 2 branches covered.">            if (loss &lt; error) {</span>
+<span class="fc" id="L105">              error = loss;</span>
+<span class="fc" id="L106">              best = candidate;</span>
+            }
+          }
+        }
+      }
+    }
+<span class="fc" id="L112">    return new Fit(</span>
+<span class="fc" id="L113">        best, error, mse(best.render(checkDry, rate), checkWet), mse(checkDry, checkWet));</span>
+  }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

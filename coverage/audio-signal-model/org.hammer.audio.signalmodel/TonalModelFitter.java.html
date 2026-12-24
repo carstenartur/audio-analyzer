@@ -1,0 +1,277 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>TonalModelFitter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Audio Analyzer Signal Model</a> &gt; <a href="index.source.html" class="el_package">org.hammer.audio.signalmodel</a> &gt; <span class="el_source">TonalModelFitter.java</span></div><h1>TonalModelFitter.java</h1><pre class="source lang-java linenums">package org.hammer.audio.signalmodel;
+
+import de.regelsuche.math.algorithms.scientific.ConditionedWaveform;
+import de.regelsuche.sdk.discovery.RegelsucheDiscovery;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.hammer.audio.analysis.Fft;
+
+/**
+ * Bounded stationary-tone profile: full-rate FFT starts and public Regelsuche waveform fits.
+ * Instance state belongs to one analysis worker. This profile does not claim general AM/FM
+ * recovery.
+ */
+public final class TonalModelFitter {
+  private static final double TWO_PI = 2 * Math.PI;
+  private static final double SILENCE_RMS = 1e-5;
+  private final SignalModelSettings settings;
+  private final Fft fft;
+<span class="fc" id="L23">  private int nextId = 1;</span>
+
+<span class="fc" id="L25">  public TonalModelFitter(SignalModelSettings settings) {</span>
+<span class="fc" id="L26">    this.settings = settings;</span>
+<span class="fc" id="L27">    fft = new Fft(settings.windowSamples());</span>
+<span class="fc" id="L28">  }</span>
+
+  /** Fit an entire chronological window and evaluate the previous model on only fresh samples. */
+  public SignalModelSnapshot fit(
+      SignalFrame frame, double[] samples, SignalModelSnapshot previous) {
+<span class="pc bpc" id="L33" title="1 of 2 branches missed.">    if (samples.length != settings.windowSamples()) {</span>
+<span class="nc" id="L34">      throw new IllegalArgumentException(&quot;Expected exactly one configured window&quot;);</span>
+    }
+<span class="fc" id="L36">    double[] times = new double[samples.length];</span>
+<span class="fc bfc" id="L37" title="All 2 branches covered.">    for (int i = 0; i &lt; samples.length; i++) {</span>
+<span class="pc bpc" id="L38" title="1 of 2 branches missed.">      if (!Double.isFinite(samples[i])) {</span>
+<span class="nc" id="L39">        throw new IllegalArgumentException(&quot;Signal must contain finite samples&quot;);</span>
+      }
+<span class="fc" id="L41">      times[i] = i / frame.sampleRate();</span>
+    }
+<span class="fc" id="L43">    double[] residual = samples.clone();</span>
+<span class="fc" id="L44">    double offset = Arrays.stream(samples).average().orElseThrow();</span>
+<span class="fc bfc" id="L45" title="All 2 branches covered.">    for (int i = 0; i &lt; residual.length; i++) {</span>
+<span class="fc" id="L46">      residual[i] -= offset;</span>
+    }
+<span class="fc" id="L48">    double originalRms = rms(residual);</span>
+<span class="fc" id="L49">    List&lt;ConditionedWaveform&gt; components = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L50">    offset += discoverComponents(times, residual, frame.sampleRate(), originalRms, components);</span>
+<span class="fc" id="L51">    offset += refineComponents(times, residual, frame.sampleRate(), components);</span>
+
+<span class="fc" id="L53">    List&lt;ToneEstimate&gt; tones = identify(components, previous, frame.sampleRate());</span>
+<span class="fc" id="L54">    double[] model = new double[samples.length];</span>
+<span class="fc" id="L55">    Arrays.fill(model, offset);</span>
+<span class="fc bfc" id="L56" title="All 2 branches covered.">    for (ToneEstimate tone : tones) {</span>
+<span class="fc bfc" id="L57" title="All 2 branches covered.">      for (int i = 0; i &lt; model.length; i++) {</span>
+<span class="fc" id="L58">        model[i] += tone.valueAt(times[i]);</span>
+      }
+<span class="fc" id="L60">    }</span>
+<span class="fc" id="L61">    double prediction = freshPredictionError(frame, samples, previous);</span>
+<span class="fc" id="L62">    double relative = rms(residual) / Math.max(originalRms, SILENCE_RMS);</span>
+<span class="fc" id="L63">    String status = status(originalRms, tones, relative, prediction);</span>
+<span class="fc" id="L64">    SignalFrame finished =</span>
+        new SignalFrame(
+<span class="fc" id="L66">            frame.sourceGeneration(),</span>
+<span class="fc" id="L67">            frame.firstFrameIndex(),</span>
+<span class="fc" id="L68">            frame.sampleRate(),</span>
+<span class="fc" id="L69">            frame.capturedAtNanos(),</span>
+<span class="fc" id="L70">            System.nanoTime());</span>
+<span class="fc" id="L71">    return new SignalModelSnapshot(finished, samples, model, tones, offset, status, prediction);</span>
+  }
+
+  // The arrays and component list are owned by this fit; accepted updates replace its residual.
+  private double discoverComponents(
+      double[] times,
+      double[] residual,
+      double sampleRate,
+      double originalRms,
+      List&lt;ConditionedWaveform&gt; components) {
+<span class="fc" id="L81">    double offset = 0;</span>
+<span class="pc bpc" id="L82" title="1 of 4 branches missed.">    for (int i = 0; i &lt; settings.maximumTones() &amp;&amp; !Thread.currentThread().isInterrupted(); i++) {</span>
+<span class="fc bfc" id="L83" title="All 2 branches covered.">      if (rms(residual) &lt; Math.max(SILENCE_RMS, originalRms * .015)) {</span>
+<span class="fc" id="L84">        break;</span>
+      }
+<span class="fc" id="L86">      double frequency = dominantFrequency(residual, sampleRate);</span>
+<span class="fc bfc" id="L87" title="All 2 branches covered.">      if (!Double.isFinite(frequency)) {</span>
+<span class="fc" id="L88">        break;</span>
+      }
+<span class="fc" id="L90">      ConditionedWaveform fitted = fitAround(frequency, sampleRate, times, residual);</span>
+<span class="pc bpc" id="L91" title="1 of 2 branches missed.">      if (fitted == null</span>
+<span class="pc bpc" id="L92" title="1 of 2 branches missed.">          || fitted.tone().amplitude() &lt; Math.max(2 * SILENCE_RMS, originalRms * .025)) {</span>
+<span class="nc" id="L93">        break;</span>
+      }
+<span class="fc" id="L95">      double before = rms(residual);</span>
+<span class="fc" id="L96">      double[] nextResidual = subtract(residual, times, fitted);</span>
+<span class="pc bpc" id="L97" title="1 of 2 branches missed.">      if (rms(nextResidual) &gt; before * .98) {</span>
+<span class="nc" id="L98">        break;</span>
+      }
+<span class="fc" id="L100">      System.arraycopy(nextResidual, 0, residual, 0, residual.length);</span>
+<span class="fc" id="L101">      offset += fitted.offset();</span>
+<span class="fc" id="L102">      components.add(fitted);</span>
+    }
+
+<span class="fc" id="L105">    return offset;</span>
+  }
+
+  private double refineComponents(
+      double[] times, double[] residual, double sampleRate, List&lt;ConditionedWaveform&gt; components) {
+<span class="fc" id="L110">    double offset = 0;</span>
+    // Two bounded coordinate passes remove cross-talk between non-orthogonal finite-window tones.
+<span class="fc bfc" id="L112" title="All 4 branches covered.">    for (int pass = 0; pass &lt; 2 &amp;&amp; components.size() &gt; 1; pass++) {</span>
+<span class="fc bfc" id="L113" title="All 4 branches covered.">      for (int k = 0; k &lt; components.size() &amp;&amp; !Thread.currentThread().isInterrupted(); k++) {</span>
+<span class="fc" id="L114">        ConditionedWaveform old = components.get(k);</span>
+<span class="fc" id="L115">        double[] target = residual.clone();</span>
+<span class="fc bfc" id="L116" title="All 2 branches covered.">        for (int i = 0; i &lt; target.length; i++) {</span>
+<span class="fc" id="L117">          target[i] += old.tone().valueAt(times[i]);</span>
+        }
+<span class="fc" id="L119">        ConditionedWaveform fitted =</span>
+<span class="fc" id="L120">            fitAround(old.tone().angularFrequency() / TWO_PI, sampleRate, times, target);</span>
+<span class="pc bpc" id="L121" title="1 of 2 branches missed.">        if (fitted != null) {</span>
+<span class="fc" id="L122">          double[] candidateResidual = subtract(target, times, fitted);</span>
+<span class="pc bpc" id="L123" title="1 of 2 branches missed.">          if (rms(candidateResidual) &lt;= rms(residual) + 1e-12) {</span>
+<span class="fc" id="L124">            System.arraycopy(candidateResidual, 0, residual, 0, residual.length);</span>
+<span class="fc" id="L125">            offset += fitted.offset();</span>
+<span class="fc" id="L126">            components.set(k, fitted);</span>
+          }
+        }
+      }
+    }
+
+<span class="fc" id="L132">    return offset;</span>
+  }
+
+  private ConditionedWaveform fitAround(
+      double frequency, double sampleRate, double[] times, double[] residual) {
+<span class="fc" id="L137">    double binWidth = sampleRate / samplesPerWindow();</span>
+<span class="fc" id="L138">    double low = Math.max(settings.minimumFrequencyHz(), frequency - binWidth);</span>
+<span class="fc" id="L139">    double high =</span>
+<span class="fc" id="L140">        Math.min(Math.min(settings.maximumFrequencyHz(), sampleRate * .49), frequency + binWidth);</span>
+<span class="pc bpc" id="L141" title="1 of 2 branches missed.">    if (high &lt;= low) {</span>
+<span class="nc" id="L142">      return null;</span>
+    }
+<span class="fc" id="L144">    return RegelsucheDiscovery.fitWaveform(times, residual, true, TWO_PI * low, TWO_PI * high, 6)</span>
+<span class="fc" id="L145">        .orElse(null);</span>
+  }
+
+  private int samplesPerWindow() {
+<span class="fc" id="L149">    return settings.windowSamples();</span>
+  }
+
+  private double dominantFrequency(double[] residual, double sampleRate) {
+<span class="fc" id="L153">    float[] real = new float[residual.length];</span>
+<span class="fc" id="L154">    float[] imaginary = new float[residual.length];</span>
+<span class="fc bfc" id="L155" title="All 2 branches covered.">    for (int i = 0; i &lt; real.length; i++) {</span>
+<span class="fc" id="L156">      double window = .5 - .5 * Math.cos(TWO_PI * i / (real.length - 1));</span>
+<span class="fc" id="L157">      real[i] = (float) (residual[i] * window);</span>
+    }
+<span class="fc" id="L159">    fft.forward(real, imaginary);</span>
+<span class="fc" id="L160">    int low =</span>
+<span class="fc" id="L161">        Math.max(1, (int) Math.ceil(settings.minimumFrequencyHz() * real.length / sampleRate));</span>
+<span class="fc" id="L162">    int high =</span>
+<span class="fc" id="L163">        Math.min(</span>
+            real.length / 2 - 1,
+<span class="fc" id="L165">            (int) Math.floor(settings.maximumFrequencyHz() * real.length / sampleRate));</span>
+<span class="fc" id="L166">    double total = 0;</span>
+<span class="fc" id="L167">    double best = 0;</span>
+<span class="fc" id="L168">    int selected = -1;</span>
+<span class="fc bfc" id="L169" title="All 2 branches covered.">    for (int i = low; i &lt;= high; i++) {</span>
+<span class="fc" id="L170">      double power = (double) real[i] * real[i] + (double) imaginary[i] * imaginary[i];</span>
+<span class="fc" id="L171">      total += power;</span>
+<span class="fc bfc" id="L172" title="All 2 branches covered.">      if (power &gt; best) {</span>
+<span class="fc" id="L173">        best = power;</span>
+<span class="fc" id="L174">        selected = i;</span>
+      }
+    }
+    // A broad noise spectrum should not become an arbitrarily chosen, plausible-looking tone.
+<span class="pc bpc" id="L178" title="2 of 6 branches missed.">    return selected &gt;= 0 &amp;&amp; best &gt;= .08 * total &amp;&amp; best &gt; 1e-14</span>
+<span class="fc" id="L179">        ? selected * sampleRate / real.length</span>
+<span class="fc" id="L180">        : Double.NaN;</span>
+  }
+
+  private List&lt;ToneEstimate&gt; identify(
+      List&lt;ConditionedWaveform&gt; components, SignalModelSnapshot previous, double sampleRate) {
+<span class="fc" id="L185">    List&lt;ConditionedWaveform&gt; sorted = new ArrayList&lt;&gt;(components);</span>
+<span class="fc" id="L186">    sorted.sort(Comparator.comparingDouble(component -&gt; component.tone().angularFrequency()));</span>
+<span class="fc" id="L187">    Set&lt;Integer&gt; usedIds = new HashSet&lt;&gt;();</span>
+<span class="fc" id="L188">    List&lt;ToneEstimate&gt; result = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L189" title="All 2 branches covered.">    for (ConditionedWaveform component : sorted) {</span>
+<span class="fc" id="L190">      double frequency = component.tone().angularFrequency() / TWO_PI;</span>
+<span class="fc" id="L191">      int id = -1;</span>
+<span class="fc" id="L192">      double bestDistance = Math.max(2 * sampleRate / samplesPerWindow(), frequency * .08);</span>
+<span class="fc bfc" id="L193" title="All 2 branches covered.">      if (previous != null) {</span>
+<span class="fc bfc" id="L194" title="All 2 branches covered.">        for (ToneEstimate old : previous.tones()) {</span>
+<span class="fc" id="L195">          double distance = Math.abs(old.frequencyHz() - frequency);</span>
+<span class="fc bfc" id="L196" title="All 4 branches covered.">          if (!usedIds.contains(old.id()) &amp;&amp; distance &lt; bestDistance) {</span>
+<span class="fc" id="L197">            bestDistance = distance;</span>
+<span class="fc" id="L198">            id = old.id();</span>
+          }
+<span class="fc" id="L200">        }</span>
+      }
+<span class="fc bfc" id="L202" title="All 2 branches covered.">      if (id &lt; 0) {</span>
+<span class="fc" id="L203">        id = nextId;</span>
+<span class="fc" id="L204">        nextId++;</span>
+      }
+<span class="fc" id="L206">      usedIds.add(id);</span>
+<span class="fc" id="L207">      result.add(</span>
+<span class="fc" id="L208">          new ToneEstimate(id, component.tone().amplitude(), frequency, component.tone().phase()));</span>
+<span class="fc" id="L209">    }</span>
+<span class="fc" id="L210">    result.sort(Comparator.comparingInt(ToneEstimate::id));</span>
+<span class="fc" id="L211">    return List.copyOf(result);</span>
+  }
+
+  private static double freshPredictionError(
+      SignalFrame frame, double[] samples, SignalModelSnapshot previous) {
+<span class="fc bfc" id="L216" title="All 2 branches covered.">    if (previous == null</span>
+<span class="pc bpc" id="L217" title="1 of 2 branches missed.">        || previous.sourceGeneration() != frame.sourceGeneration()</span>
+<span class="pc bpc" id="L218" title="1 of 2 branches missed.">        || Double.compare(previous.sampleRate(), frame.sampleRate()) != 0) {</span>
+<span class="fc" id="L219">      return Double.NaN;</span>
+    }
+<span class="fc" id="L221">    long freshStart = previous.firstFrameIndex() + previous.sampleCount();</span>
+<span class="fc" id="L222">    int start = (int) Math.max(0, Math.min(samples.length, freshStart - frame.firstFrameIndex()));</span>
+<span class="pc bpc" id="L223" title="1 of 2 branches missed.">    if (start == samples.length) {</span>
+<span class="nc" id="L224">      return Double.NaN;</span>
+    }
+<span class="fc" id="L226">    double energy = 0;</span>
+<span class="fc" id="L227">    double error = 0;</span>
+<span class="fc" id="L228">    double mean = 0;</span>
+<span class="fc bfc" id="L229" title="All 2 branches covered.">    for (int i = start; i &lt; samples.length; i++) {</span>
+<span class="fc" id="L230">      mean += samples[i];</span>
+    }
+<span class="fc" id="L232">    mean /= samples.length - start;</span>
+<span class="fc bfc" id="L233" title="All 2 branches covered.">    for (int i = start; i &lt; samples.length; i++) {</span>
+<span class="fc" id="L234">      double time = (frame.firstFrameIndex() - previous.firstFrameIndex() + i) / frame.sampleRate();</span>
+<span class="fc" id="L235">      double difference = samples[i] - previous.predict(time);</span>
+<span class="fc" id="L236">      double centered = samples[i] - mean;</span>
+<span class="fc" id="L237">      energy += centered * centered;</span>
+<span class="fc" id="L238">      error += difference * difference;</span>
+    }
+<span class="fc" id="L240">    return Math.sqrt(</span>
+<span class="fc" id="L241">        error / Math.max(energy, (samples.length - start) * SILENCE_RMS * SILENCE_RMS));</span>
+  }
+
+  private static String status(
+      double originalRms, List&lt;ToneEstimate&gt; tones, double relative, double prediction) {
+<span class="fc bfc" id="L246" title="All 2 branches covered.">    if (originalRms &lt; SILENCE_RMS) {</span>
+<span class="fc" id="L247">      return &quot;Stille / Gleichanteil&quot;;</span>
+    }
+<span class="fc bfc" id="L249" title="All 4 branches covered.">    if (tones.isEmpty() || relative &gt; .35) {</span>
+<span class="fc" id="L250">      return &quot;Kein ausreichend gutes Tonmodell&quot;;</span>
+    }
+<span class="fc bfc" id="L252" title="All 2 branches covered.">    if (relative &gt; .12) {</span>
+<span class="fc" id="L253">      return &quot;Teilmodell – deutlicher Restfehler&quot;;</span>
+    }
+<span class="fc bfc" id="L255" title="All 2 branches covered.">    if (Double.isNaN(prediction)) {</span>
+<span class="fc" id="L256">      return &quot;Angepasst – nächster Abschnitt noch ungeprüft&quot;;</span>
+    }
+<span class="fc bfc" id="L258" title="All 2 branches covered.">    return prediction &lt;= .25 ? &quot;Tonmodell bestätigt&quot; : &quot;Signal verändert – Modell neu angepasst&quot;;</span>
+  }
+
+  private static double[] subtract(double[] source, double[] times, ConditionedWaveform model) {
+<span class="fc" id="L262">    double[] result = new double[source.length];</span>
+<span class="fc bfc" id="L263" title="All 2 branches covered.">    for (int i = 0; i &lt; result.length; i++) {</span>
+<span class="fc" id="L264">      result[i] = source[i] - model.predict(times[i]);</span>
+    }
+<span class="fc" id="L266">    return result;</span>
+  }
+
+  private static double rms(double[] values) {
+<span class="fc" id="L270">    double energy = 0;</span>
+<span class="fc bfc" id="L271" title="All 2 branches covered.">    for (double value : values) {</span>
+<span class="fc" id="L272">      energy += value * value;</span>
+    }
+<span class="fc" id="L274">    return Math.sqrt(energy / values.length);</span>
+  }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -1,0 +1,487 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DopplerPanel.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Audio Analyzer Signal Model</a> &gt; <a href="index.source.html" class="el_package">org.hammer.audio.signalmodel.ui</a> &gt; <span class="el_source">DopplerPanel.java</span></div><h1>DopplerPanel.java</h1><pre class="source lang-java linenums">package org.hammer.audio.signalmodel.ui;
+
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.GridLayout;
+import java.awt.event.HierarchyEvent;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import javax.swing.BorderFactory;
+import javax.swing.BoxLayout;
+import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JSlider;
+import javax.swing.JSpinner;
+import javax.swing.JTextArea;
+import javax.swing.SpinnerNumberModel;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import javax.swing.UIManager;
+import org.hammer.audio.signalmodel.SignalModelSnapshot;
+import org.hammer.audio.signalmodel.doppler.DopplerAudioExperiment;
+import org.hammer.audio.signalmodel.doppler.DopplerSpeedEstimator;
+import org.hammer.audio.signalmodel.doppler.FrequencyObservation;
+
+/** An explicitly conditional single-microphone Doppler experiment with a PCM demonstration. */
+@SuppressWarnings(&quot;PMD.CouplingBetweenObjects&quot;)
+public final class DopplerPanel extends JPanel implements AutoCloseable {
+  private static final long serialVersionUID = 1L;
+<span class="fc" id="L43">  private static final Color MUTED = new Color(90, 102, 117);</span>
+<span class="fc" id="L44">  private final transient DopplerObservationCollector collector = new DopplerObservationCollector();</span>
+<span class="fc" id="L45">  private final transient ExecutorService worker =</span>
+<span class="fc" id="L46">      Executors.newSingleThreadExecutor(</span>
+          action -&gt; {
+<span class="fc" id="L48">            Thread thread = new Thread(action, &quot;DopplerExperiment&quot;);</span>
+<span class="fc" id="L49">            thread.setDaemon(true);</span>
+<span class="fc" id="L50">            return thread;</span>
+          });
+<span class="fc" id="L52">  private final transient AtomicReference&lt;Future&lt;?&gt;&gt; work = new AtomicReference&lt;&gt;();</span>
+<span class="fc" id="L53">  private final transient AtomicLong operation = new AtomicLong();</span>
+<span class="fc" id="L54">  private final transient AtomicBoolean closed = new AtomicBoolean();</span>
+<span class="fc" id="L55">  private final transient AtomicReference&lt;String&gt; clearRequested = new AtomicReference&lt;&gt;();</span>
+<span class="fc" id="L56">  private final transient ComparisonPlayback playback = new ComparisonPlayback();</span>
+<span class="fc" id="L57">  private final DopplerTracePlot plot = new DopplerTracePlot();</span>
+<span class="fc" id="L58">  private final JLabel collectionLine =</span>
+      new JLabel(&quot;Aufnahme starten oder die synthetische PCM-Demo auswerten.&quot;);
+<span class="fc" id="L60">  private final JTextArea summary = note(&quot;Noch keine Geschwindigkeitsschätzung&quot;, 2);</span>
+<span class="fc" id="L61">  private final JTextArea parameters =</span>
+<span class="fc" id="L62">      note(&quot;Ein einzelnes Mikrofon benötigt einen zeitlich konstanten Quellton.&quot;, 3);</span>
+<span class="fc" id="L63">  private final JTextArea quality =</span>
+<span class="fc" id="L64">      note(&quot;Frequenzfehler und zeitliche Abdeckung werden nach der Auswertung angezeigt.&quot;, 3);</span>
+<span class="fc" id="L65">  private final JTextArea sensitivity =</span>
+<span class="fc" id="L66">      note(&quot;Sensitivitätsbereich aus Zeitblock-Auslassung; kein Konfidenzintervall.&quot;, 3);</span>
+<span class="fc" id="L67">  private final JLabel audioQuality =</span>
+      new JLabel(&quot;Die PCM-Demo ermöglicht zusätzlich einen Hörvergleich des gesamten Durchgangs.&quot;);
+<span class="fc" id="L69">  private final JLabel playbackLine = new JLabel(&quot;Keine Wiedergabe&quot;);</span>
+<span class="fc" id="L70">  private final JTextArea formula = note(&quot;f(t) = …&quot;, 4);</span>
+<span class="fc" id="L71">  private final JSpinner soundSpeed =</span>
+      new JSpinner(new SpinnerNumberModel(343.0, 300.0, 380.0, 0.5));
+<span class="fc" id="L73">  private final JButton start = new JButton(&quot;Live-Aufnahme starten&quot;);</span>
+<span class="fc" id="L74">  private final JButton stop = new JButton(&quot;Aufnahme beenden&quot;);</span>
+<span class="fc" id="L75">  private final JButton evaluate = new JButton(&quot;Tonspur auswerten&quot;);</span>
+<span class="fc" id="L76">  private final JButton demo = new JButton(&quot;PCM-Demo: Vorbeifahrt&quot;);</span>
+<span class="fc" id="L77">  private final JButton cancel = new JButton(&quot;Abbrechen&quot;);</span>
+<span class="fc" id="L78">  private final JButton original = listenButton(ComparisonClip.Track.ORIGINAL);</span>
+<span class="fc" id="L79">  private final JButton model = listenButton(ComparisonClip.Track.MODEL);</span>
+<span class="fc" id="L80">  private final JButton residual = listenButton(ComparisonClip.Track.RESIDUAL);</span>
+<span class="fc" id="L81">  private final JSlider volume = new JSlider(0, 100, 25);</span>
+<span class="fc" id="L82">  private final Timer refreshTimer = new Timer(200, event -&gt; refresh());</span>
+  private transient ComparisonClip clip;
+  private boolean busy;
+  private boolean haveResult;
+<span class="fc" id="L86">  private int plottedPoints = -1;</span>
+
+  /** Creates an idle experiment. Live snapshots can be supplied from any analysis thread. */
+  public DopplerPanel() {
+<span class="fc" id="L90">    super(new BorderLayout(6, 8));</span>
+<span class="fc" id="L91">    setName(&quot;doppler-panel&quot;);</span>
+<span class="fc" id="L92">    setBorder(BorderFactory.createEmptyBorder(10, 10, 8, 10));</span>
+<span class="fc" id="L93">    add(header(), BorderLayout.NORTH);</span>
+<span class="fc" id="L94">    JPanel comparison = new JPanel(new GridLayout(1, 2, 12, 0));</span>
+<span class="fc" id="L95">    comparison.add(plot);</span>
+<span class="fc" id="L96">    comparison.add(results());</span>
+<span class="fc" id="L97">    add(comparison, BorderLayout.CENTER);</span>
+<span class="fc" id="L98">    add(listeningControls(), BorderLayout.SOUTH);</span>
+<span class="pc" id="L99">    start.addActionListener(event -&gt; startCollection());</span>
+<span class="pc" id="L100">    stop.addActionListener(event -&gt; collector.stop());</span>
+<span class="pc" id="L101">    evaluate.addActionListener(event -&gt; fitCollection());</span>
+<span class="fc" id="L102">    demo.addActionListener(event -&gt; runDemo());</span>
+<span class="pc" id="L103">    cancel.addActionListener(event -&gt; cancelOperation());</span>
+<span class="fc" id="L104">    soundSpeed.addChangeListener(</span>
+        event -&gt; {
+<span class="nc bnc" id="L106" title="All 4 branches missed.">          if (haveResult &amp;&amp; !busy) {</span>
+<span class="nc" id="L107">            resetResult(&quot;Schallgeschwindigkeit geändert. Tonspur erneut auswerten.&quot;);</span>
+          }
+<span class="nc" id="L109">        });</span>
+<span class="fc" id="L110">    addHierarchyListener(</span>
+        event -&gt; {
+<span class="pc bpc" id="L112" title="3 of 4 branches missed.">          if ((event.getChangeFlags() &amp; HierarchyEvent.SHOWING_CHANGED) != 0 &amp;&amp; !isShowing()) {</span>
+<span class="nc" id="L113">            playback.stop();</span>
+          }
+<span class="fc" id="L115">        });</span>
+<span class="fc" id="L116">    setAudioEnabled(false);</span>
+<span class="fc" id="L117">    refreshTimer.start();</span>
+<span class="fc" id="L118">    refresh();</span>
+<span class="fc" id="L119">  }</span>
+
+  /** Retains only a suitable, continuous ridge of the initially selected stable tone ID. */
+  public void accept(SignalModelSnapshot snapshot) {
+<span class="fc" id="L123">    Objects.requireNonNull(snapshot, &quot;snapshot&quot;);</span>
+<span class="pc bpc" id="L124" title="1 of 2 branches missed.">    if (!closed.get()) {</span>
+<span class="fc" id="L125">      collector.accept(snapshot);</span>
+    }
+<span class="fc" id="L127">  }</span>
+
+  /** Invalidates a recording when the host changes source or resets its analysis clock. */
+  public void clear(String message) {
+<span class="fc" id="L131">    Objects.requireNonNull(message, &quot;message&quot;);</span>
+<span class="fc" id="L132">    collector.reset(message + &quot; · Doppler-Aufnahme zurückgesetzt.&quot;);</span>
+<span class="fc" id="L133">    cancelWork();</span>
+<span class="fc" id="L134">    clearRequested.set(message);</span>
+<span class="fc" id="L135">    playback.stop();</span>
+<span class="fc" id="L136">  }</span>
+
+  private JComponent header() {
+<span class="fc" id="L139">    JPanel header = new JPanel();</span>
+<span class="fc" id="L140">    header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));</span>
+<span class="fc" id="L141">    JTextArea assumptions =</span>
+        new JTextArea(
+            &quot;Konstanter Quellton, geradlinige Fahrt, konstante Geschwindigkeit; experimentell.\n&quot;
+                + &quot;Motor-Drehzahländerungen können Doppler nachahmen. Annäherung und Entfernung&quot;
+                + &quot; vollständig erfassen.\n&quot;
+                + &quot;Die Schätzung ist durch Modellannahmen bedingt; keine validierte&quot;
+                + &quot; Geschwindigkeitsmessung.&quot;,
+            3,
+            70);
+<span class="fc" id="L150">    assumptions.setName(&quot;doppler-assumptions&quot;);</span>
+<span class="fc" id="L151">    assumptions.setEditable(false);</span>
+<span class="fc" id="L152">    assumptions.setLineWrap(true);</span>
+<span class="fc" id="L153">    assumptions.setWrapStyleWord(true);</span>
+<span class="fc" id="L154">    assumptions.setBackground(new Color(255, 246, 222));</span>
+<span class="fc" id="L155">    assumptions.setBorder(BorderFactory.createEmptyBorder(7, 9, 7, 9));</span>
+<span class="fc" id="L156">    assumptions.setAlignmentX(LEFT_ALIGNMENT);</span>
+<span class="fc" id="L157">    header.add(assumptions);</span>
+<span class="fc" id="L158">    JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));</span>
+<span class="fc" id="L159">    start.setName(&quot;doppler-record-start&quot;);</span>
+<span class="fc" id="L160">    evaluate.setName(&quot;doppler-evaluate&quot;);</span>
+<span class="fc" id="L161">    demo.setName(&quot;doppler-demo&quot;);</span>
+<span class="fc" id="L162">    cancel.setName(&quot;doppler-cancel&quot;);</span>
+<span class="fc" id="L163">    controls.add(start);</span>
+<span class="fc" id="L164">    controls.add(stop);</span>
+<span class="fc" id="L165">    controls.add(evaluate);</span>
+<span class="fc" id="L166">    controls.add(demo);</span>
+<span class="fc" id="L167">    controls.add(cancel);</span>
+<span class="fc" id="L168">    controls.setAlignmentX(LEFT_ALIGNMENT);</span>
+<span class="fc" id="L169">    header.add(controls);</span>
+<span class="fc" id="L170">    JPanel propagation = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));</span>
+<span class="fc" id="L171">    propagation.add(new JLabel(&quot;Schallgeschwindigkeit für Live-Daten [m/s]&quot;));</span>
+<span class="fc" id="L172">    soundSpeed.setPreferredSize(new Dimension(80, 25));</span>
+<span class="fc" id="L173">    propagation.add(soundSpeed);</span>
+<span class="fc" id="L174">    propagation.add(</span>
+        new JLabel(&quot;Demo: 72 km/h, 5 m, 500 Hz, c = 343 m/s; nur PCM wird ausgewertet.&quot;));
+<span class="fc" id="L176">    propagation.setAlignmentX(LEFT_ALIGNMENT);</span>
+<span class="fc" id="L177">    header.add(propagation);</span>
+<span class="fc" id="L178">    collectionLine.setForeground(MUTED);</span>
+<span class="fc" id="L179">    collectionLine.setAlignmentX(LEFT_ALIGNMENT);</span>
+<span class="fc" id="L180">    header.add(collectionLine);</span>
+<span class="fc" id="L181">    return header;</span>
+  }
+
+  private JComponent results() {
+<span class="fc" id="L185">    JPanel details = new JPanel();</span>
+<span class="fc" id="L186">    details.setLayout(new BoxLayout(details, BoxLayout.Y_AXIS));</span>
+<span class="fc" id="L187">    summary.setName(&quot;doppler-summary&quot;);</span>
+<span class="fc" id="L188">    summary.setFont(summary.getFont().deriveFont(Font.BOLD, 21f));</span>
+<span class="fc" id="L189">    summary.setBorder(BorderFactory.createEmptyBorder(3, 0, 3, 0));</span>
+<span class="fc" id="L190">    parameters.setName(&quot;doppler-parameters&quot;);</span>
+<span class="fc" id="L191">    quality.setName(&quot;doppler-quality&quot;);</span>
+<span class="fc" id="L192">    sensitivity.setName(&quot;doppler-sensitivity&quot;);</span>
+<span class="fc" id="L193">    formula.setName(&quot;doppler-formula&quot;);</span>
+<span class="fc" id="L194">    formula.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));</span>
+<span class="fc" id="L195">    formula.setBorder(BorderFactory.createEmptyBorder(5, 0, 2, 0));</span>
+<span class="fc bfc" id="L196" title="All 2 branches covered.">    for (JTextArea value : List.of(summary, parameters, quality, sensitivity, formula)) {</span>
+<span class="fc" id="L197">      value.setMaximumSize(new Dimension(Integer.MAX_VALUE, value.getPreferredSize().height));</span>
+<span class="fc" id="L198">      details.add(value);</span>
+<span class="fc" id="L199">    }</span>
+<span class="fc" id="L200">    return details;</span>
+  }
+
+  private static JTextArea note(String text, int rows) {
+<span class="fc" id="L204">    JTextArea value = new JTextArea(text, rows, 30);</span>
+<span class="fc" id="L205">    value.setEditable(false);</span>
+<span class="fc" id="L206">    value.setLineWrap(true);</span>
+<span class="fc" id="L207">    value.setWrapStyleWord(true);</span>
+<span class="fc" id="L208">    value.setOpaque(false);</span>
+<span class="fc" id="L209">    value.setFont(UIManager.getFont(&quot;Label.font&quot;));</span>
+<span class="fc" id="L210">    value.setAlignmentX(LEFT_ALIGNMENT);</span>
+<span class="fc" id="L211">    return value;</span>
+  }
+
+  private JComponent listeningControls() {
+<span class="fc" id="L215">    JPanel controls = new JPanel(new BorderLayout(3, 3));</span>
+<span class="fc" id="L216">    controls.setBorder(</span>
+<span class="fc" id="L217">        BorderFactory.createTitledBorder(&quot;Hörvergleich der synthetischen PCM-Demo · 4 Sekunden&quot;));</span>
+<span class="fc" id="L218">    controls.add(audioQuality, BorderLayout.NORTH);</span>
+<span class="fc" id="L219">    JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 7, 2));</span>
+<span class="fc" id="L220">    buttons.add(original);</span>
+<span class="fc" id="L221">    buttons.add(model);</span>
+<span class="fc" id="L222">    buttons.add(residual);</span>
+<span class="fc" id="L223">    JButton audioStop = new JButton(&quot;Stopp&quot;);</span>
+<span class="pc" id="L224">    audioStop.addActionListener(event -&gt; playback.stop());</span>
+<span class="fc" id="L225">    buttons.add(audioStop);</span>
+<span class="fc" id="L226">    buttons.add(new JLabel(&quot;Gemeinsame Lautstärke&quot;));</span>
+<span class="fc" id="L227">    volume.setPreferredSize(new Dimension(120, 25));</span>
+<span class="pc" id="L228">    volume.addChangeListener(event -&gt; playback.stop());</span>
+<span class="fc" id="L229">    buttons.add(volume);</span>
+<span class="fc" id="L230">    controls.add(buttons, BorderLayout.CENTER);</span>
+<span class="fc" id="L231">    playbackLine.setForeground(MUTED);</span>
+<span class="fc" id="L232">    controls.add(playbackLine, BorderLayout.SOUTH);</span>
+<span class="fc" id="L233">    return controls;</span>
+  }
+
+  private JButton listenButton(ComparisonClip.Track track) {
+<span class="fc" id="L237">    JButton button = new JButton(track.label());</span>
+<span class="fc" id="L238">    button.setName(&quot;doppler-listen-&quot; + track.name().toLowerCase(Locale.ROOT));</span>
+<span class="fc" id="L239">    button.addActionListener(</span>
+        event -&gt; {
+<span class="nc bnc" id="L241" title="All 2 branches missed.">          if (clip != null) {</span>
+<span class="nc" id="L242">            playback.play(clip, track, volume.getValue() / 100.0, false);</span>
+          }
+<span class="nc" id="L244">        });</span>
+<span class="fc" id="L245">    return button;</span>
+  }
+
+  private void startCollection() {
+<span class="nc" id="L249">    cancelWork();</span>
+<span class="nc" id="L250">    busy = false;</span>
+<span class="nc" id="L251">    collector.start();</span>
+<span class="nc" id="L252">    resetResult(&quot;Live-Aufnahme läuft. Geeigneten konstanten Ton verfolgen.&quot;);</span>
+<span class="nc" id="L253">    refresh();</span>
+<span class="nc" id="L254">  }</span>
+
+  private void fitCollection() {
+<span class="nc" id="L257">    collector.stop();</span>
+<span class="nc" id="L258">    DopplerObservationCollector.State state = collector.state();</span>
+<span class="nc" id="L259">    List&lt;FrequencyObservation&gt; points = state.observations();</span>
+<span class="nc" id="L260">    DopplerSpeedEstimator.Options defaults = DopplerSpeedEstimator.Options.defaults();</span>
+<span class="nc" id="L261">    DopplerSpeedEstimator.Options options =</span>
+        new DopplerSpeedEstimator.Options(
+<span class="nc" id="L263">            ((Number) soundSpeed.getValue()).doubleValue(), defaults.minimumSpeedMetresPerSecond(),</span>
+<span class="nc" id="L264">            defaults.maximumSpeedMetresPerSecond(), defaults.maximumRmsErrorHz(),</span>
+<span class="nc" id="L265">            defaults.minimumCoverageWidths(), defaults.maximumRelativeSensitivity());</span>
+<span class="nc" id="L266">    beginWork(</span>
+        () -&gt;
+<span class="nc" id="L268">            new ExperimentView(</span>
+                points,
+<span class="nc" id="L270">                new DopplerSpeedEstimator().estimate(points, options),</span>
+                null,
+                Double.NaN,
+<span class="nc" id="L273">                state.rejected(),</span>
+                false));
+<span class="nc" id="L275">  }</span>
+
+  private void runDemo() {
+<span class="fc" id="L278">    collector.reset(&quot;Synthetische Vorbeifahrt: Tonspur wird aus PCM-Fenstern ermittelt.&quot;);</span>
+<span class="fc" id="L279">    beginWork(</span>
+        () -&gt; {
+<span class="fc" id="L281">          DopplerAudioExperiment.Result result = new DopplerAudioExperiment().syntheticDemo();</span>
+<span class="fc" id="L282">          ComparisonClip audio =</span>
+              result
+<span class="fc" id="L284">                  .reconstruction()</span>
+<span class="fc" id="L285">                  .map(</span>
+                      reconstruction -&gt;
+<span class="fc" id="L287">                          new ComparisonClip(</span>
+<span class="fc" id="L288">                              result.sampleRateHz(),</span>
+<span class="fc" id="L289">                              result.original(),</span>
+<span class="fc" id="L290">                              reconstruction.model(),</span>
+<span class="fc" id="L291">                              reconstruction.residual()))</span>
+<span class="fc" id="L292">                  .orElse(null);</span>
+<span class="fc" id="L293">          double error =</span>
+              result
+<span class="fc" id="L295">                  .reconstruction()</span>
+<span class="fc" id="L296">                  .map(DopplerAudioExperiment.Reconstruction::relativeError)</span>
+<span class="fc" id="L297">                  .orElse(Double.NaN);</span>
+<span class="fc" id="L298">          return new ExperimentView(</span>
+<span class="fc" id="L299">              result.observations(),</span>
+<span class="fc" id="L300">              result.estimate(),</span>
+              audio,
+              error,
+<span class="fc" id="L303">              result.rejectedWindows(),</span>
+              true);
+        });
+<span class="fc" id="L306">  }</span>
+
+  private void beginWork(Supplier&lt;ExperimentView&gt; analysis) {
+    // Apply an earlier source reset before this explicit new operation sets its busy state.
+<span class="fc" id="L310">    refresh();</span>
+<span class="fc" id="L311">    cancelWork();</span>
+<span class="fc" id="L312">    long token = operation.get();</span>
+<span class="fc" id="L313">    busy = true;</span>
+<span class="fc" id="L314">    resetResult(&quot;Auswertung läuft …&quot;);</span>
+<span class="fc" id="L315">    refresh();</span>
+    try {
+<span class="fc" id="L317">      work.set(worker.submit(() -&gt; executeAnalysis(analysis, token)));</span>
+<span class="nc" id="L318">    } catch (RejectedExecutionException exception) {</span>
+<span class="nc bnc" id="L319" title="All 2 branches missed.">      if (!closed.get()) {</span>
+<span class="nc" id="L320">        busy = false;</span>
+<span class="nc" id="L321">        summary.setText(&quot;Auswertung konnte nicht gestartet werden.&quot;);</span>
+      }
+<span class="fc" id="L323">    }</span>
+<span class="fc" id="L324">  }</span>
+
+  private void executeAnalysis(Supplier&lt;ExperimentView&gt; analysis, long token) {
+    try {
+<span class="fc" id="L328">      ExperimentView result = analysis.get();</span>
+<span class="fc" id="L329">      onEdt(</span>
+          () -&gt; {
+<span class="pc bpc" id="L331" title="1 of 4 branches missed.">            if (!closed.get() &amp;&amp; token == operation.get()) {</span>
+<span class="fc" id="L332">              busy = false;</span>
+<span class="fc" id="L333">              display(result);</span>
+<span class="fc" id="L334">              refresh();</span>
+            }
+<span class="fc" id="L336">          });</span>
+<span class="fc" id="L337">    } catch (RuntimeException exception) {</span>
+<span class="fc" id="L338">      onEdt(</span>
+          () -&gt; {
+<span class="pc bpc" id="L340" title="2 of 4 branches missed.">            if (!closed.get() &amp;&amp; token == operation.get()) {</span>
+<span class="nc" id="L341">              busy = false;</span>
+<span class="nc" id="L342">              resetResult(&quot;Auswertung fehlgeschlagen: &quot; + exception.getMessage());</span>
+<span class="nc" id="L343">              refresh();</span>
+            }
+<span class="fc" id="L345">          });</span>
+<span class="fc" id="L346">    }</span>
+<span class="fc" id="L347">  }</span>
+
+  private void display(ExperimentView view) {
+<span class="fc" id="L350">    haveResult = true;</span>
+<span class="fc" id="L351">    DopplerResultPresenter.ResultText text = DopplerResultPresenter.present(view.result());</span>
+<span class="fc" id="L352">    summary.setText(text.summary());</span>
+<span class="fc" id="L353">    parameters.setText(text.parameters());</span>
+<span class="fc" id="L354">    quality.setText(text.quality());</span>
+<span class="fc" id="L355">    sensitivity.setText(text.sensitivity());</span>
+<span class="fc" id="L356">    formula.setText(text.formula());</span>
+<span class="fc" id="L357">    plot.display(view.points(), view.result().model().orElse(null));</span>
+<span class="fc" id="L358">    collectionLine.setText(</span>
+<span class="pc bpc" id="L359" title="1 of 2 branches missed.">        (view.pcmDemo() ? &quot;PCM-Demo ausgewertet&quot; : &quot;Live-Tonspur ausgewertet&quot;)</span>
+            + &quot; · &quot;
+<span class="fc" id="L361">            + view.points().size()</span>
+            + &quot; Messpunkte · &quot;
+<span class="fc" id="L363">            + view.rejectedWindows()</span>
+            + &quot; Fenster ausgelassen&quot;);
+<span class="fc" id="L365">    clip = view.clip();</span>
+<span class="pc bpc" id="L366" title="1 of 2 branches missed.">    if (clip != null) {</span>
+<span class="fc" id="L367">      audioQuality.setText(</span>
+<span class="fc" id="L368">          String.format(</span>
+              Locale.GERMAN,
+              &quot;Gesamtes PCM: relativer RMS-Fehler %.2f %% · %d Fenster ausgelassen · gleiche&quot;
+                  + &quot; Pegelskalierung aller Hörproben&quot;,
+<span class="fc" id="L372">              view.waveformError() * 100,</span>
+<span class="fc" id="L373">              view.rejectedWindows()));</span>
+<span class="nc bnc" id="L374" title="All 2 branches missed.">    } else if (view.pcmDemo()) {</span>
+<span class="nc" id="L375">      audioQuality.setText(</span>
+          &quot;Kein akzeptiertes Dopplermodell; kein synthetischer Hörvergleich verfügbar.&quot;);
+    } else {
+<span class="nc" id="L378">      audioQuality.setText(</span>
+          &quot;Live-Tonspur: kein vollständiger PCM-Mitschnitt gespeichert; Hörvergleich im&quot;
+              + &quot; Signalvergleich-Reiter.&quot;);
+    }
+<span class="pc bpc" id="L382" title="1 of 2 branches missed.">    setAudioEnabled(clip != null);</span>
+<span class="fc" id="L383">  }</span>
+
+  private void resetResult(String message) {
+<span class="fc" id="L386">    playback.stop();</span>
+<span class="fc" id="L387">    clip = null;</span>
+<span class="fc" id="L388">    haveResult = false;</span>
+<span class="fc" id="L389">    plottedPoints = -1;</span>
+<span class="fc" id="L390">    summary.setText(message);</span>
+<span class="fc" id="L391">    parameters.setText(</span>
+        &quot;Eine Geschwindigkeit wird nur bei ausreichender Modellgüte und zeitlicher Abdeckung&quot;
+            + &quot; angezeigt.&quot;);
+<span class="fc" id="L394">    quality.setText(&quot;Frequenzfehler: noch keine abgeschlossene Auswertung&quot;);</span>
+<span class="fc" id="L395">    sensitivity.setText(&quot;Zeitblock-Auslassung: noch keine abgeschlossene Auswertung&quot;);</span>
+<span class="fc" id="L396">    formula.setText(&quot;f(t) = …&quot;);</span>
+<span class="fc" id="L397">    plot.display(List.of(), null);</span>
+<span class="fc" id="L398">    audioQuality.setText(&quot;Die PCM-Demo ermöglicht einen Hörvergleich des gesamten Durchgangs.&quot;);</span>
+<span class="fc" id="L399">    setAudioEnabled(false);</span>
+<span class="fc" id="L400">  }</span>
+
+  private void refresh() {
+<span class="pc bpc" id="L403" title="1 of 2 branches missed.">    if (closed.get()) {</span>
+<span class="nc" id="L404">      return;</span>
+    }
+<span class="fc" id="L406">    String reset = clearRequested.getAndSet(null);</span>
+<span class="fc bfc" id="L407" title="All 2 branches covered.">    if (reset != null) {</span>
+<span class="fc" id="L408">      busy = false;</span>
+<span class="fc" id="L409">      resetResult(reset + &quot; · alte Tonspur verworfen.&quot;);</span>
+    }
+<span class="fc" id="L411">    DopplerObservationCollector.State state = collector.state();</span>
+<span class="fc bfc" id="L412" title="All 2 branches covered.">    if (!haveResult) {</span>
+<span class="fc" id="L413">      collectionLine.setText(</span>
+<span class="fc" id="L414">          state.message()</span>
+              + &quot; · &quot;
+<span class="fc" id="L416">              + state.observations().size()</span>
+              + &quot; Punkte · &quot;
+<span class="fc" id="L418">              + state.rejected()</span>
+              + &quot; ausgelassen&quot;);
+    }
+<span class="fc bfc" id="L421" title="All 6 branches covered.">    if (!haveResult &amp;&amp; !busy &amp;&amp; plottedPoints != state.observations().size()) {</span>
+<span class="fc" id="L422">      plot.display(state.observations(), null);</span>
+<span class="fc" id="L423">      plottedPoints = state.observations().size();</span>
+    }
+<span class="pc bpc" id="L425" title="1 of 4 branches missed.">    start.setEnabled(!busy &amp;&amp; !state.collecting());</span>
+<span class="fc" id="L426">    stop.setEnabled(state.collecting());</span>
+<span class="pc bpc" id="L427" title="2 of 6 branches missed.">    evaluate.setEnabled(!busy &amp;&amp; !state.invalid() &amp;&amp; state.observations().size() &gt;= 24);</span>
+<span class="pc bpc" id="L428" title="1 of 4 branches missed.">    demo.setEnabled(!busy &amp;&amp; !state.collecting());</span>
+<span class="fc" id="L429">    cancel.setEnabled(busy);</span>
+<span class="fc bfc" id="L430" title="All 2 branches covered.">    soundSpeed.setEnabled(!busy);</span>
+<span class="fc" id="L431">    playbackLine.setText(</span>
+<span class="fc" id="L432">        playback.status() + &quot; · identische Randblenden · keine getrennte Normalisierung&quot;);</span>
+<span class="fc" id="L433">  }</span>
+
+  private void setAudioEnabled(boolean enabled) {
+<span class="fc" id="L436">    original.setEnabled(enabled);</span>
+<span class="fc" id="L437">    model.setEnabled(enabled);</span>
+<span class="fc" id="L438">    residual.setEnabled(enabled);</span>
+<span class="fc" id="L439">  }</span>
+
+  private void cancelOperation() {
+<span class="nc" id="L442">    cancelWork();</span>
+<span class="nc" id="L443">    busy = false;</span>
+<span class="nc" id="L444">    resetResult(&quot;Auswertung abgebrochen.&quot;);</span>
+<span class="nc" id="L445">    refresh();</span>
+<span class="nc" id="L446">  }</span>
+
+  private void cancelWork() {
+<span class="fc" id="L449">    operation.incrementAndGet();</span>
+<span class="fc" id="L450">    Future&lt;?&gt; previous = work.getAndSet(null);</span>
+<span class="fc bfc" id="L451" title="All 2 branches covered.">    if (previous != null) {</span>
+<span class="fc" id="L452">      previous.cancel(true);</span>
+    }
+<span class="fc" id="L454">  }</span>
+
+  @Override
+  public void close() {
+<span class="pc bpc" id="L458" title="1 of 2 branches missed.">    if (closed.compareAndSet(false, true)) {</span>
+<span class="fc" id="L459">      cancelWork();</span>
+<span class="fc" id="L460">      worker.shutdownNow();</span>
+<span class="fc" id="L461">      playback.close();</span>
+<span class="fc" id="L462">      collector.stop();</span>
+<span class="fc" id="L463">      onEdt(refreshTimer::stop);</span>
+    }
+<span class="fc" id="L465">  }</span>
+
+  private static void onEdt(Runnable action) {
+<span class="fc bfc" id="L468" title="All 2 branches covered.">    if (SwingUtilities.isEventDispatchThread()) {</span>
+<span class="fc" id="L469">      action.run();</span>
+    } else {
+<span class="fc" id="L471">      SwingUtilities.invokeLater(action);</span>
+    }
+<span class="fc" id="L473">  }</span>
+
+  private record ExperimentView(
+      List&lt;FrequencyObservation&gt; points,
+      DopplerSpeedEstimator.Result result,
+      ComparisonClip clip,
+      double waveformError,
+      int rejectedWindows,
+      boolean pcmDemo) {
+<span class="fc" id="L482">    private ExperimentView {</span>
+<span class="fc" id="L483">      points = List.copyOf(points);</span>
+<span class="fc" id="L484">    }</span>
+  }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

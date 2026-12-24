@@ -1,0 +1,417 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SignalModelPanel.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Audio Analyzer Signal Model</a> &gt; <a href="index.source.html" class="el_package">org.hammer.audio.signalmodel.ui</a> &gt; <span class="el_source">SignalModelPanel.java</span></div><h1>SignalModelPanel.java</h1><pre class="source lang-java linenums">package org.hammer.audio.signalmodel.ui;
+
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.GridLayout;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
+import javax.swing.BorderFactory;
+import javax.swing.BoxLayout;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JSlider;
+import javax.swing.JTabbedPane;
+import javax.swing.JTable;
+import javax.swing.JTextArea;
+import javax.swing.JToggleButton;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import javax.swing.table.AbstractTableModel;
+import org.hammer.audio.signalmodel.SignalModelSnapshot;
+
+/** Live signal/model comparison with a stable symbolic formula and matched listening controls. */
+@SuppressWarnings(&quot;PMD.CouplingBetweenObjects&quot;)
+public final class SignalModelPanel extends JPanel implements AutoCloseable {
+
+  private static final long serialVersionUID = 1L;
+  private static final long FORMULA_INTERVAL_NANOS = 500_000_000L;
+<span class="fc" id="L39">  private static final Color MUTED = new Color(90, 102, 117);</span>
+
+<span class="fc" id="L41">  private final transient AtomicReference&lt;SignalModelSnapshot&gt; latest = new AtomicReference&lt;&gt;();</span>
+<span class="fc" id="L42">  private final transient AtomicReference&lt;String&gt; sourceMessage =</span>
+      new AtomicReference&lt;&gt;(&quot;Quelle: wartet auf Audio&quot;);
+<span class="fc" id="L44">  private final transient AtomicBoolean resetRequested = new AtomicBoolean();</span>
+<span class="fc" id="L45">  private final transient AtomicBoolean closed = new AtomicBoolean();</span>
+<span class="fc" id="L46">  private final transient StableFormulaPresenter presenter = new StableFormulaPresenter();</span>
+  private final transient ComparisonPlayback playback;
+  private final transient LongSupplier clock;
+<span class="fc" id="L49">  private final JTabbedPane tabs = new JTabbedPane();</span>
+<span class="fc" id="L50">  private final JPanel controlSlot = new JPanel(new BorderLayout());</span>
+<span class="fc" id="L51">  private final JLabel sourceLine = new JLabel(&quot;Quelle: wartet auf Audio&quot;);</span>
+<span class="fc" id="L52">  private final JLabel statusLine = new JLabel(&quot;Status: Noch kein Modell&quot;);</span>
+<span class="fc" id="L53">  private final JLabel errorLine = new JLabel(&quot;Fehler: noch keine Messwerte&quot;);</span>
+<span class="fc" id="L54">  private final JLabel predictionLine = new JLabel(&quot;Prüfung an neuen Daten: ausstehend&quot;);</span>
+<span class="fc" id="L55">  private final JLabel timeLine =</span>
+      new JLabel(&quot;Alle Kurven und Hörproben verwenden denselben Ausschnitt.&quot;);
+<span class="fc" id="L57">  private final JLabel playbackLine =</span>
+      new JLabel(&quot;Original, Modell und Differenz verwenden dieselbe Lautstärke.&quot;);
+<span class="fc" id="L59">  private final JTextArea formula = new JTextArea(&quot;x̂(τ) = …&quot;, 1, 60);</span>
+<span class="fc" id="L60">  private final ParameterTableModel parameterModel = new ParameterTableModel();</span>
+<span class="fc" id="L61">  private final SignalComparisonPlot plot = new SignalComparisonPlot();</span>
+<span class="fc" id="L62">  private final JToggleButton freeze = new JToggleButton(&quot;Ausschnitt fixieren&quot;);</span>
+<span class="fc" id="L63">  private final JCheckBox loop = new JCheckBox(&quot;Wiederholen&quot;, true);</span>
+<span class="fc" id="L64">  private final JSlider volume = new JSlider(0, 100, 25);</span>
+<span class="fc" id="L65">  private final JButton original = listenButton(ComparisonClip.Track.ORIGINAL);</span>
+<span class="fc" id="L66">  private final JButton model = listenButton(ComparisonClip.Track.MODEL);</span>
+<span class="fc" id="L67">  private final JButton residual = listenButton(ComparisonClip.Track.RESIDUAL);</span>
+<span class="fc" id="L68">  private final Timer refreshTimer = new Timer(100, event -&gt; refreshView());</span>
+  private transient SignalModelSnapshot displayed;
+  private boolean formulaUpdatePending;
+  private long lastFormulaUpdate;
+  private double formulaOriginSeconds;
+
+  /** Creates an initially idle view. The host supplies data and optional experiment controls. */
+  public SignalModelPanel() {
+<span class="fc" id="L76">    this(new ComparisonPlayback(), System::nanoTime);</span>
+<span class="fc" id="L77">  }</span>
+
+  SignalModelPanel(ComparisonPlayback playback, LongSupplier clock) {
+<span class="fc" id="L80">    super(new BorderLayout(8, 8));</span>
+<span class="fc" id="L81">    this.playback = Objects.requireNonNull(playback, &quot;playback&quot;);</span>
+<span class="fc" id="L82">    this.clock = Objects.requireNonNull(clock, &quot;clock&quot;);</span>
+<span class="fc" id="L83">    setName(&quot;signal-model-panel&quot;);</span>
+<span class="fc" id="L84">    setPreferredSize(new Dimension(1080, 780));</span>
+<span class="fc" id="L85">    setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));</span>
+<span class="fc" id="L86">    add(controlSlot, BorderLayout.NORTH);</span>
+<span class="fc" id="L87">    JPanel comparison = new JPanel(new BorderLayout(6, 8));</span>
+<span class="fc" id="L88">    comparison.add(header(), BorderLayout.NORTH);</span>
+<span class="fc" id="L89">    comparison.add(plot, BorderLayout.CENTER);</span>
+<span class="fc" id="L90">    comparison.add(listeningControls(), BorderLayout.SOUTH);</span>
+<span class="fc" id="L91">    tabs.addTab(&quot;Signalvergleich&quot;, comparison);</span>
+<span class="pc" id="L92">    tabs.addChangeListener(event -&gt; playback.stop());</span>
+<span class="fc" id="L93">    add(tabs, BorderLayout.CENTER);</span>
+<span class="fc" id="L94">    freeze.setName(&quot;signal-model-freeze&quot;);</span>
+<span class="fc" id="L95">    freeze.addActionListener(event -&gt; changeFreeze());</span>
+<span class="fc" id="L96">    setListeningEnabled(false);</span>
+<span class="fc" id="L97">    refreshTimer.start();</span>
+<span class="fc" id="L98">  }</span>
+
+  /** Accepts a snapshot from any analysis thread; the EDT renders only the latest result. */
+  public void accept(SignalModelSnapshot snapshot) {
+<span class="fc" id="L102">    Objects.requireNonNull(snapshot, &quot;snapshot&quot;);</span>
+<span class="pc bpc" id="L103" title="1 of 2 branches missed.">    if (!closed.get()) {</span>
+<span class="fc" id="L104">      latest.set(snapshot);</span>
+    }
+<span class="fc" id="L106">  }</span>
+
+  /** Updates the source description from any thread without touching Swing components. */
+  public void sourceStatus(String message) {
+<span class="fc" id="L110">    sourceMessage.set(Objects.requireNonNull(message, &quot;message&quot;));</span>
+<span class="fc" id="L111">  }</span>
+
+  /** Clears a previous source or run, including any frozen comparison. */
+  public void clear(String message) {
+<span class="fc" id="L115">    sourceStatus(message);</span>
+<span class="fc" id="L116">    latest.set(null);</span>
+<span class="fc" id="L117">    resetRequested.set(true);</span>
+<span class="fc" id="L118">    playback.stop();</span>
+<span class="fc" id="L119">  }</span>
+
+  /** Installs source, channel or deterministic-demo controls supplied by the session. */
+  public void setControls(JComponent controls) {
+<span class="fc" id="L123">    Objects.requireNonNull(controls, &quot;controls&quot;);</span>
+<span class="fc" id="L124">    onEdt(</span>
+        () -&gt; {
+<span class="fc" id="L126">          controlSlot.removeAll();</span>
+<span class="fc" id="L127">          controlSlot.add(controls, BorderLayout.CENTER);</span>
+<span class="fc" id="L128">          controlSlot.revalidate();</span>
+<span class="fc" id="L129">          controlSlot.repaint();</span>
+<span class="fc" id="L130">        });</span>
+<span class="fc" id="L131">  }</span>
+
+  /** Adds an independent use-case view, for example the conditional Doppler demonstration. */
+  public void addCaseTab(String title, JComponent component) {
+<span class="fc" id="L135">    Objects.requireNonNull(title, &quot;title&quot;);</span>
+<span class="fc" id="L136">    Objects.requireNonNull(component, &quot;component&quot;);</span>
+<span class="fc" id="L137">    onEdt(() -&gt; tabs.addTab(title, component));</span>
+<span class="fc" id="L138">  }</span>
+
+  private JComponent header() {
+<span class="fc" id="L141">    JPanel header = new JPanel();</span>
+<span class="fc" id="L142">    header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));</span>
+<span class="fc" id="L143">    sourceLine.setForeground(MUTED);</span>
+<span class="fc" id="L144">    sourceLine.setAlignmentX(LEFT_ALIGNMENT);</span>
+<span class="fc" id="L145">    header.add(sourceLine);</span>
+<span class="fc" id="L146">    formula.setName(&quot;signal-model-formula&quot;);</span>
+<span class="fc" id="L147">    formula.setEditable(false);</span>
+<span class="fc" id="L148">    formula.setFocusable(true);</span>
+<span class="fc" id="L149">    formula.setLineWrap(true);</span>
+<span class="fc" id="L150">    formula.setWrapStyleWord(true);</span>
+<span class="fc" id="L151">    formula.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 18));</span>
+<span class="fc" id="L152">    formula.setBackground(getBackground());</span>
+<span class="fc" id="L153">    formula.setBorder(BorderFactory.createEmptyBorder(8, 2, 3, 2));</span>
+<span class="fc" id="L154">    formula.setAlignmentX(LEFT_ALIGNMENT);</span>
+<span class="fc" id="L155">    header.add(formula);</span>
+<span class="fc" id="L156">    JTable parameters = new JTable(parameterModel);</span>
+<span class="fc" id="L157">    parameters.setName(&quot;signal-model-parameters&quot;);</span>
+<span class="fc" id="L158">    parameters.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));</span>
+<span class="fc" id="L159">    parameters.setRowHeight(23);</span>
+<span class="fc" id="L160">    parameters.setFillsViewportHeight(true);</span>
+<span class="fc" id="L161">    parameters.setAutoCreateRowSorter(false);</span>
+<span class="fc" id="L162">    JScrollPane parameterScroll = new JScrollPane(parameters);</span>
+<span class="fc" id="L163">    parameterScroll.setColumnHeaderView(parameters.getTableHeader());</span>
+<span class="fc" id="L164">    parameterScroll.setPreferredSize(new Dimension(450, 118));</span>
+<span class="fc" id="L165">    JPanel parametersAndQuality = new JPanel(new GridLayout(1, 2, 12, 0));</span>
+<span class="fc" id="L166">    parametersAndQuality.add(parameterScroll);</span>
+<span class="fc" id="L167">    JPanel quality = new JPanel();</span>
+<span class="fc" id="L168">    quality.setLayout(new BoxLayout(quality, BoxLayout.Y_AXIS));</span>
+<span class="fc" id="L169">    statusLine.setName(&quot;signal-model-status&quot;);</span>
+<span class="fc" id="L170">    errorLine.setName(&quot;signal-model-error&quot;);</span>
+<span class="fc" id="L171">    errorLine.setToolTipText(</span>
+        &quot;Relativer RMS-Fehler = RMS der Differenz / RMS des Originals. Alle Werte beziehen sich auf&quot;
+            + &quot; dasselbe Fenster.&quot;);
+<span class="fc" id="L174">    predictionLine.setName(&quot;signal-model-prediction&quot;);</span>
+<span class="fc" id="L175">    timeLine.setName(&quot;signal-model-time&quot;);</span>
+<span class="fc" id="L176">    quality.add(statusLine);</span>
+<span class="fc" id="L177">    quality.add(errorLine);</span>
+<span class="fc" id="L178">    quality.add(predictionLine);</span>
+<span class="fc" id="L179">    parametersAndQuality.add(quality);</span>
+<span class="fc" id="L180">    parametersAndQuality.setMaximumSize(new Dimension(Integer.MAX_VALUE, 118));</span>
+<span class="fc" id="L181">    parametersAndQuality.setAlignmentX(LEFT_ALIGNMENT);</span>
+<span class="fc" id="L182">    header.add(parametersAndQuality);</span>
+<span class="fc" id="L183">    JLabel explanation =</span>
+        new JLabel(
+            &quot;Stabile Anteil-IDs · gerundete Werte, höchstens 2×/s · Berechnung unverändert · Phase&quot;
+                + &quot; am festen Zeitursprung τ = 0&quot;);
+<span class="fc" id="L187">    explanation.setForeground(MUTED);</span>
+<span class="fc" id="L188">    explanation.setBorder(BorderFactory.createEmptyBorder(3, 0, 5, 0));</span>
+<span class="fc" id="L189">    explanation.setAlignmentX(LEFT_ALIGNMENT);</span>
+<span class="fc" id="L190">    header.add(explanation);</span>
+<span class="fc" id="L191">    timeLine.setAlignmentX(LEFT_ALIGNMENT);</span>
+<span class="fc" id="L192">    header.add(timeLine);</span>
+<span class="fc" id="L193">    return header;</span>
+  }
+
+  private JComponent listeningControls() {
+<span class="fc" id="L197">    JPanel controls = new JPanel(new BorderLayout());</span>
+<span class="fc" id="L198">    controls.setBorder(BorderFactory.createTitledBorder(&quot;Hörvergleich desselben Ausschnitts&quot;));</span>
+<span class="fc" id="L199">    JPanel viewControls = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));</span>
+<span class="fc" id="L200">    viewControls.add(freeze);</span>
+<span class="fc" id="L201">    JCheckBox enlarge = new JCheckBox(&quot;Differenzkurve vergrößern&quot;);</span>
+<span class="pc" id="L202">    enlarge.addActionListener(event -&gt; plot.setMagnifyResidual(enlarge.isSelected()));</span>
+<span class="fc" id="L203">    viewControls.add(enlarge);</span>
+<span class="fc" id="L204">    JLabel hint = new JLabel(&quot;Abhören fixiert den aktuellen Ausschnitt.&quot;);</span>
+<span class="fc" id="L205">    hint.setForeground(MUTED);</span>
+<span class="fc" id="L206">    viewControls.add(hint);</span>
+<span class="fc" id="L207">    controls.add(viewControls, BorderLayout.NORTH);</span>
+<span class="fc" id="L208">    JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 7, 3));</span>
+<span class="fc" id="L209">    buttons.add(original);</span>
+<span class="fc" id="L210">    buttons.add(model);</span>
+<span class="fc" id="L211">    buttons.add(residual);</span>
+<span class="fc" id="L212">    JButton stop = new JButton(&quot;Stopp&quot;);</span>
+<span class="fc" id="L213">    stop.setName(&quot;signal-model-playback-stop&quot;);</span>
+<span class="pc" id="L214">    stop.addActionListener(event -&gt; playback.stop());</span>
+<span class="fc" id="L215">    buttons.add(stop);</span>
+<span class="fc" id="L216">    buttons.add(loop);</span>
+<span class="fc" id="L217">    buttons.add(new JLabel(&quot;Gemeinsame Lautstärke&quot;));</span>
+<span class="fc" id="L218">    volume.setPreferredSize(new Dimension(120, 25));</span>
+<span class="fc" id="L219">    volume.setToolTipText(</span>
+        &quot;Die Lautstärke gilt gleich für alle drei Hörproben. Änderungen stoppen die laufende&quot;
+            + &quot; Wiedergabe.&quot;);
+<span class="pc" id="L222">    volume.addChangeListener(event -&gt; playback.stop());</span>
+<span class="fc" id="L223">    buttons.add(volume);</span>
+<span class="pc" id="L224">    loop.addActionListener(event -&gt; playback.stop());</span>
+<span class="fc" id="L225">    controls.add(buttons, BorderLayout.CENTER);</span>
+<span class="fc" id="L226">    playbackLine.setForeground(MUTED);</span>
+<span class="fc" id="L227">    playbackLine.setBorder(BorderFactory.createEmptyBorder(2, 8, 3, 8));</span>
+<span class="fc" id="L228">    controls.add(playbackLine, BorderLayout.SOUTH);</span>
+<span class="fc" id="L229">    return controls;</span>
+  }
+
+  private JButton listenButton(ComparisonClip.Track track) {
+<span class="fc" id="L233">    JButton button = new JButton(track.label());</span>
+<span class="fc" id="L234">    button.setName(&quot;signal-model-listen-&quot; + track.name().toLowerCase(Locale.ROOT));</span>
+<span class="fc" id="L235">    button.addActionListener(event -&gt; listen(track));</span>
+<span class="fc" id="L236">    return button;</span>
+  }
+
+  private void listen(ComparisonClip.Track track) {
+<span class="pc bpc" id="L240" title="1 of 2 branches missed.">    if (displayed == null) {</span>
+<span class="nc" id="L241">      return;</span>
+    }
+<span class="fc" id="L243">    freeze.setSelected(true);</span>
+<span class="fc" id="L244">    changeFreeze();</span>
+<span class="fc" id="L245">    SignalModelSnapshot selected = displayed;</span>
+<span class="fc" id="L246">    double selectedVolume = volume.getValue() / 100.0;</span>
+<span class="fc" id="L247">    playback.play(</span>
+        () -&gt;
+<span class="fc" id="L249">            new ComparisonClip(</span>
+<span class="fc" id="L250">                selected.sampleRate(),</span>
+<span class="fc" id="L251">                selected.original(),</span>
+<span class="fc" id="L252">                selected.reconstructed(),</span>
+<span class="fc" id="L253">                selected.residual()),</span>
+        track,
+        selectedVolume,
+<span class="fc" id="L256">        loop.isSelected());</span>
+<span class="fc" id="L257">  }</span>
+
+  private void changeFreeze() {
+<span class="fc" id="L260">    playback.stop();</span>
+<span class="fc bfc" id="L261" title="All 2 branches covered.">    freeze.setText(freeze.isSelected() ? &quot;Live fortsetzen&quot; : &quot;Ausschnitt fixieren&quot;);</span>
+<span class="pc bpc" id="L262" title="1 of 2 branches missed.">    if (displayed != null) {</span>
+<span class="fc" id="L263">      renderFormula(displayed);</span>
+    }
+<span class="fc" id="L265">  }</span>
+
+  private void refreshView() {
+<span class="pc bpc" id="L268" title="1 of 2 branches missed.">    if (closed.get()) {</span>
+<span class="nc" id="L269">      return;</span>
+    }
+<span class="fc" id="L271">    sourceLine.setText(sourceMessage.get());</span>
+<span class="fc bfc" id="L272" title="All 2 branches covered.">    if (resetRequested.getAndSet(false)) {</span>
+<span class="fc" id="L273">      clearView();</span>
+    }
+<span class="fc" id="L275">    SignalModelSnapshot current = latest.get();</span>
+<span class="fc bfc" id="L276" title="All 6 branches covered.">    if (!freeze.isSelected() &amp;&amp; current != null &amp;&amp; !current.equals(displayed)) {</span>
+<span class="fc" id="L277">      displayed = current;</span>
+<span class="fc" id="L278">      plot.display(current);</span>
+<span class="fc" id="L279">      renderMetrics(current);</span>
+<span class="fc" id="L280">      formulaUpdatePending = true;</span>
+<span class="fc" id="L281">      setListeningEnabled(true);</span>
+    }
+<span class="fc bfc" id="L283" title="All 2 branches covered.">    if (displayed != null) {</span>
+<span class="fc bfc" id="L284" title="All 4 branches covered.">      if (formulaUpdatePending</span>
+          &amp;&amp; (lastFormulaUpdate == 0
+<span class="fc bfc" id="L286" title="All 2 branches covered.">              || clock.getAsLong() - lastFormulaUpdate &gt;= FORMULA_INTERVAL_NANOS)) {</span>
+<span class="fc" id="L287">        renderFormula(displayed);</span>
+      }
+<span class="fc" id="L289">      double ageMillis =</span>
+<span class="fc" id="L290">          Math.max(0, (clock.getAsLong() - displayed.capturedAtNanos()) / 1_000_000.0);</span>
+<span class="fc" id="L291">      double start = displayed.firstFrameIndex() / displayed.sampleRate();</span>
+<span class="fc" id="L292">      double duration = displayed.sampleCount() / displayed.sampleRate();</span>
+<span class="fc" id="L293">      timeLine.setText(</span>
+<span class="fc" id="L294">          String.format(</span>
+              Locale.GERMAN,
+              &quot;%s · τ = t − %.3f s · Fensterstart %.3f s · Dauer %.1f ms · Messdatenalter %.0f ms&quot;,
+<span class="fc bfc" id="L297" title="All 2 branches covered.">              freeze.isSelected() ? &quot;Fixierter Ausschnitt&quot; : &quot;Live&quot;,</span>
+<span class="fc" id="L298">              formulaOriginSeconds,</span>
+<span class="fc" id="L299">              start,</span>
+<span class="fc" id="L300">              duration * 1000,</span>
+<span class="fc" id="L301">              ageMillis));</span>
+    }
+<span class="fc" id="L303">    playbackLine.setText(</span>
+<span class="fc" id="L304">        playback.status() + &quot; · gemeinsame Pegelskalierung · kurze, identische Randblenden&quot;);</span>
+<span class="fc" id="L305">  }</span>
+
+  private void renderMetrics(SignalModelSnapshot snapshot) {
+<span class="fc" id="L308">    statusLine.setText(&quot;Status: &quot; + snapshot.status());</span>
+<span class="fc" id="L309">    errorLine.setText(</span>
+<span class="fc" id="L310">        String.format(</span>
+            Locale.GERMAN,
+            &quot;&lt;html&gt;Signal-RMS %.5f · Differenz-RMS %.5f&lt;br&gt;Relativer RMS-Fehler: %.2f %%&lt;/html&gt;&quot;,
+<span class="fc" id="L313">            snapshot.signalRms(),</span>
+<span class="fc" id="L314">            snapshot.residualRms(),</span>
+<span class="fc" id="L315">            snapshot.relativeError() * 100));</span>
+<span class="fc" id="L316">    predictionLine.setText(</span>
+<span class="fc bfc" id="L317" title="All 2 branches covered.">        Double.isFinite(snapshot.predictionError())</span>
+<span class="fc" id="L318">            ? String.format(</span>
+                Locale.GERMAN,
+                &quot;&lt;html&gt;Prüfung an neuen, zuvor unbenutzten Daten:&lt;br&gt;Relativer RMS-Fehler: %.2f&quot;
+                    + &quot; %%&lt;/html&gt;&quot;,
+<span class="fc" id="L322">                snapshot.predictionError() * 100)</span>
+<span class="fc" id="L323">            : &quot;&lt;html&gt;Prüfung an neuen, zuvor unbenutzten Daten:&lt;br&gt;noch ausstehend&lt;/html&gt;&quot;);</span>
+<span class="fc" id="L324">  }</span>
+
+  private void renderFormula(SignalModelSnapshot snapshot) {
+<span class="fc" id="L327">    StableFormulaPresenter.Presentation presentation = presenter.present(snapshot);</span>
+<span class="pc bpc" id="L328" title="1 of 2 branches missed.">    formula.setRows(snapshot.tones().size() &gt; 2 ? 2 : 1);</span>
+<span class="fc" id="L329">    formula.setText(presentation.formula());</span>
+<span class="fc" id="L330">    parameterModel.setRows(presentation.rows());</span>
+<span class="fc" id="L331">    formulaOriginSeconds = presentation.originSeconds();</span>
+<span class="fc" id="L332">    lastFormulaUpdate = clock.getAsLong();</span>
+<span class="fc" id="L333">    formulaUpdatePending = false;</span>
+<span class="fc" id="L334">  }</span>
+
+  private void clearView() {
+<span class="fc" id="L337">    playback.stop();</span>
+<span class="fc" id="L338">    displayed = null;</span>
+<span class="fc" id="L339">    formulaUpdatePending = false;</span>
+<span class="fc" id="L340">    freeze.setSelected(false);</span>
+<span class="fc" id="L341">    freeze.setText(&quot;Ausschnitt fixieren&quot;);</span>
+<span class="fc" id="L342">    presenter.reset();</span>
+<span class="fc" id="L343">    lastFormulaUpdate = 0;</span>
+<span class="fc" id="L344">    formula.setText(&quot;x̂(τ) = …&quot;);</span>
+<span class="fc" id="L345">    formula.setRows(1);</span>
+<span class="fc" id="L346">    parameterModel.setRows(List.of());</span>
+<span class="fc" id="L347">    statusLine.setText(&quot;Status: Auf ein neues Analysefenster warten&quot;);</span>
+<span class="fc" id="L348">    errorLine.setText(&quot;Fehler: noch keine Messwerte&quot;);</span>
+<span class="fc" id="L349">    predictionLine.setText(&quot;Prüfung an neuen Daten: ausstehend&quot;);</span>
+<span class="fc" id="L350">    timeLine.setText(&quot;Alle Kurven und Hörproben verwenden denselben Ausschnitt.&quot;);</span>
+<span class="fc" id="L351">    plot.clear();</span>
+<span class="fc" id="L352">    setListeningEnabled(false);</span>
+<span class="fc" id="L353">  }</span>
+
+  private void setListeningEnabled(boolean enabled) {
+<span class="fc" id="L356">    original.setEnabled(enabled);</span>
+<span class="fc" id="L357">    model.setEnabled(enabled);</span>
+<span class="fc" id="L358">    residual.setEnabled(enabled);</span>
+<span class="fc" id="L359">    freeze.setEnabled(enabled);</span>
+<span class="fc" id="L360">  }</span>
+
+  @Override
+  public void close() {
+<span class="pc bpc" id="L364" title="1 of 2 branches missed.">    if (closed.compareAndSet(false, true)) {</span>
+<span class="fc" id="L365">      playback.close();</span>
+<span class="fc" id="L366">      latest.set(null);</span>
+<span class="fc" id="L367">      onEdt(refreshTimer::stop);</span>
+    }
+<span class="fc" id="L369">  }</span>
+
+  private static void onEdt(Runnable action) {
+<span class="fc bfc" id="L372" title="All 2 branches covered.">    if (SwingUtilities.isEventDispatchThread()) {</span>
+<span class="fc" id="L373">      action.run();</span>
+    } else {
+<span class="fc" id="L375">      SwingUtilities.invokeLater(action);</span>
+    }
+<span class="fc" id="L377">  }</span>
+
+<span class="fc" id="L379">  private static final class ParameterTableModel extends AbstractTableModel {</span>
+    private static final long serialVersionUID = 1L;
+<span class="fc" id="L381">    private static final String[] COLUMNS = {&quot;Anteil&quot;, &quot;Amplitude&quot;, &quot;Frequenz [Hz]&quot;, &quot;Phase [rad]&quot;};</span>
+<span class="fc" id="L382">    private transient List&lt;StableFormulaPresenter.ParameterRow&gt; rows = List.of();</span>
+
+    private void setRows(List&lt;StableFormulaPresenter.ParameterRow&gt; values) {
+<span class="fc" id="L385">      rows = List.copyOf(values);</span>
+<span class="fc" id="L386">      fireTableDataChanged();</span>
+<span class="fc" id="L387">    }</span>
+
+    @Override
+    public int getRowCount() {
+<span class="fc" id="L391">      return rows.size();</span>
+    }
+
+    @Override
+    public int getColumnCount() {
+<span class="fc" id="L396">      return COLUMNS.length;</span>
+    }
+
+    @Override
+    public String getColumnName(int column) {
+<span class="fc" id="L401">      return COLUMNS[column];</span>
+    }
+
+    @Override
+    public Object getValueAt(int rowIndex, int columnIndex) {
+<span class="fc" id="L406">      StableFormulaPresenter.ParameterRow row = rows.get(rowIndex);</span>
+<span class="pc bpc" id="L407" title="1 of 5 branches missed.">      return switch (columnIndex) {</span>
+<span class="fc" id="L408">        case 0 -&gt; row.component();</span>
+<span class="fc" id="L409">        case 1 -&gt; row.amplitude();</span>
+<span class="fc" id="L410">        case 2 -&gt; row.frequency();</span>
+<span class="fc" id="L411">        case 3 -&gt; row.phase();</span>
+<span class="nc" id="L412">        default -&gt; throw new IndexOutOfBoundsException(&quot;Unknown parameter column&quot;);</span>
+      };
+    }
+  }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>
