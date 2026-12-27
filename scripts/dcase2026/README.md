@@ -7,6 +7,8 @@ locally. No audio, model checkpoints or previous predictions are included.
 ## Run on Linux
 
 Use JDK 25, Python 3.12 in a virtual environment, curl and sha256sum.
+Use the [Regelsuche companion draft](https://github.com/carstenartur/Regelsuche/pull/1812)
+at commit 4d0ee14f4c2109d96f794197ad7257d1dfd6176c for the three math sources.
 Set ROOT to the directory containing the seven dev_*.zip files (including
 dev_ToyCar_r2.zip). Run from scripts/dcase2026.
 
@@ -14,7 +16,7 @@ dev_ToyCar_r2.zip). Run from scripts/dcase2026.
 export ROOT=/absolute/path/to/archives
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 python -m pip install -r requirements.txt
-bash build.sh
+bash build.sh /absolute/path/to/Regelsuche
 cd main
 python ../src/test_benchmark.py
 python ../src/benchmark.py
@@ -32,7 +34,7 @@ denotes fallback to the standardized training mean.
 ## Boundaries and limitations
 
 * benchmark.py owns inventory, ordering, stereo band extraction and evaluation.
-  envelopes.py computes 4 ms second moments, estimates the dominant modulation
+  profiles.py computes 4 ms second moments, estimates the dominant modulation
   in the near/far log power ratio, folds it into 16 phase bins and measures
   normalized spectral correlation at the first two cyclic orders.
   The period is an acoustic proxy for shaft rotation. Separation uses
@@ -45,11 +47,13 @@ denotes fallback to the standardized training mean.
   future frames, and predicts second-level cues from related first-level
   measurements. These hypotheses measure inconsistency, not causal fault
   diagnoses. The bidirectional path requires future context.
-* Rules.java is a temporary classpath adapter in the Regelsuche package
-  because SparseAdditiveSearch is package-private in 0.5.5. Keep equation
-  generation in Regelsuche. A public fitting API would remove this split
-  package. Keep PCM, machine IDs, evaluation and validation policy here.
-  No changes to the runtime SDK are required.
+* Rules.java selects candidate equations through the public SparseEquationSearch
+  API. Profiles.java calls PeriodicStatistics for folding and correlation and
+  JointPower for covariance-based separation. These three classes must be
+  present in the Regelsuche source checkout supplied to build.sh. They are
+  compiled against the pinned dependencies until a release includes them.
+  The adapters live in the benchmark package and never access package-private
+  classes directly. No changes to the runtime SDK are required.
 * Per machine the first 990 source training normals are shuffled with seed
   42, followed by 10 target normals and 200 queries. Normalization and PCA
   use 700 source normals. The first 550 train the equations, the following
@@ -69,3 +73,22 @@ counterfactual detector in log space. Replay replaces half that contribution
 with each new score or their fixed arithmetic mean. It does not retrain the
 earlier pipeline. No labels are used to choose weights. Repeated exploration
 of the development set does not establish hidden evaluation performance.
+
+## Matching normal recordings
+
+The second experiment retrieves normal recordings by the mean and standard
+deviation of the far microphone's 32 log-power bands. It uses 12 neighbors
+from the 990 source normals and three from the ten target normals. Each
+detector adds 0.2 times its mean squared standardized descriptor distance
+to the mean squared standardized far-channel distance. For temporal models
+the descriptor summarizes prediction errors. Other models use predictions
+and residuals. The unconditioned control omits descriptor distance.
+
+For each reference domain the runner predicts the mean and deviation of
+the near and near-minus-far log powers from these neighbors. Normalized
+residual energy mixes all 32 bands (60%) and the largest four (40%).
+Self matches are excluded. The smaller of the two calibrated domain scores
+is retained. In replay, unconditioned, direct_* and conditioned add 0.015
+times their score in log space while keeping the previous contribution.
+The conditioned score is the mean of the six direct_* values. Compare
+against unconditioned to isolate the contribution of the symbolic descriptors.

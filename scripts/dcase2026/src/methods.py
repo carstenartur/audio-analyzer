@@ -23,7 +23,7 @@ def search(tasks, fit, end, name):
             "-Xmx192m",
             "-cp",
             "../classes:../libs/*",
-            "de.regelsuche.math.algorithms.scientific.Rules",
+            "benchmark.Rules",
             name + ".txt",
         ],
         input=b"".join(payload),
@@ -115,6 +115,7 @@ def detect(seq, audio, name):
     )
     for j in range(4):
         tasks.append((cues[:, [j, (j + 1) % 4, (j + 2) % 4]], cues[:, j + 4]))
+    descriptors = []
     scores = []
     for i, raw in enumerate([phase, cyc, None, blind, None, cues]):
         group = tasks[4 * i : 4 * i + 4]
@@ -128,4 +129,51 @@ def detect(seq, audio, name):
         else:
             score = 0.65 * distance(raw) + 0.35 * distance(np.c_[err, abs(err)])
         scores.append(score)
-    return np.column_stack(scores)
+        if raw is None:
+            descriptors.append(np.c_[e.mean(1), e.std(1), abs(e).max(1)])
+        else:
+            descriptors.append(np.c_[err, pred])
+    return np.column_stack(scores), conditional_scores(seq, descriptors)
+
+
+def conditional_scores(seq, descriptors):
+    """Match operating context first, then score deviations in stereo band ratios."""
+    near, far = seq[:, 0], seq[:, 1]
+    diff = near - far
+    context = norm(np.c_[far.mean(1), far.std(1)]).astype("f")
+    response = norm(np.c_[diff.mean(1), diff.std(1), near.mean(1), near.std(1)]).astype(
+        "f"
+    )
+
+    def squared(x, idx):
+        y = x[idx]
+        return ((x * x).sum(1)[:, None] + (y * y).sum(1) - 2 * (x @ y.T)).clip(
+            0
+        ) / x.shape[1]
+
+    # Sum across both normal reference domains after nearest-context matching.
+    result = []
+    for idx, count in [(np.arange(990), 12), (np.arange(990, 1000), 3)]:
+        common = squared(context, idx)
+        common[idx, np.arange(len(idx))] = np.inf
+        scores = []
+        for descriptor in [None, *descriptors]:
+            d = (
+                common
+                if descriptor is None
+                else common + 0.2 * squared(norm(descriptor).astype("f"), idx)
+            )
+            neighbors = idx[np.argpartition(d, count, axis=1)[:, :count]]
+            residual = response - response[neighbors].mean(1)
+            # Normalize each frequency band using normal leave-one-out residuals.
+            z = residual / residual[idx].std(0).clip(0.35)
+            energy = (z * z).reshape(len(z), 4, 32)
+            local = np.partition(energy, 28, axis=2)[:, :, 28:].mean((1, 2))
+            value = np.log(0.6 * energy.mean((1, 2)) + 0.4 * local + 1e-6)
+            scores.append(
+                ((value - np.median(value[idx])) / value[idx].std().clip(0.15)).clip(
+                    -5, 5
+                )
+            )
+        result.append(np.column_stack(scores))
+    return np.minimum(*result)

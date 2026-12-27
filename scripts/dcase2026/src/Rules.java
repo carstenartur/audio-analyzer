@@ -1,4 +1,6 @@
-package de.regelsuche.math.algorithms.scientific;
+package benchmark;
+import de.regelsuche.math.algorithms.scientific.EquationModel;
+import de.regelsuche.math.algorithms.scientific.SparseEquationSearch;
 
 import java.io.*;
 import java.util.Arrays;
@@ -29,7 +31,7 @@ public final class Rules {
                     for(int k=0;k<d;k++)x[i][k]=in.readDouble();
                     y[i]=in.readDouble();
                 }
-                var models=SparseAdditiveSearch.fit(Arrays.copyOf(x,fit),Arrays.copyOf(y,fit));
+                var models=SparseEquationSearch.fit(Arrays.copyOf(x,fit),Arrays.copyOf(y,fit));
                 EquationModel chosen=null;
                 double best=loss(null,x,y,fit,end);
                 for(var m:models){

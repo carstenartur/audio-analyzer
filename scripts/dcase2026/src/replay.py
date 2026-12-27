@@ -27,7 +27,8 @@ def run(path):
     reference, new = read(path), read("standalone.csv")
     if reference.keys() != new.keys():
         raise ValueError("Mismatched test sets")
-    totals = {k: [] for k in ["baseline", *NAMES, "mean"]}
+    extra = ["unconditioned", *["direct_" + k for k in NAMES], "conditioned"]
+    totals = {k: [] for k in ["baseline", *NAMES, "mean", *extra]}
     machines = sorted({k.split("/")[0] for k in reference})
     if len(machines) != 7:
         raise ValueError("Expected seven machine types")
@@ -40,9 +41,10 @@ def run(path):
         base = np.array([float(reference[k]["baseline"]) for k in ids])
         cf = np.array([float(reference[k]["counterfactual"]) for k in ids])
         totals["baseline"].extend(metrics(y, source, base))
-        for name in [*NAMES, "mean"]:
+        for name in [*NAMES, "mean", *extra]:
             z = np.array([float(new[k][name]) for k in ids])
-            totals[name].extend(metrics(y, source, blend(base, cf, z)))
+            score = base * np.exp(0.015 * z) if name in extra else blend(base, cf, z)
+            totals[name].extend(metrics(y, source, score))
     for k, v in totals.items():
         print(k, 100 * hmean(v))
 

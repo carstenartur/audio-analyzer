@@ -5,24 +5,42 @@ from pathlib import Path
 import numpy as np
 
 from benchmark import order, sequence
-from envelopes import blocks, describe
-from methods import search, transition
+from methods import conditional_scores, search, transition
+from profiles import encode, profiles
 from score import metrics
 
 
 class TestBenchmark(unittest.TestCase):
     def test_rate(self):
-        x = np.cos(2 * np.pi * 10 * np.arange(2500) / 250)
-        p, c, b = describe(np.stack([x, -x, x, x]))
-        self.assertEqual(p[0], 10)
-        self.assertTrue(np.isfinite(np.r_[p, c, b]).all())
+        t = np.arange(160000) / 16000
+        x = np.column_stack(
+            [
+                (1 + 0.5 * np.cos(2 * np.pi * 10 * t))
+                * 12000
+                * np.cos(2 * np.pi * 1000 * t),
+                8000 * np.cos(2 * np.pi * 2000 * t),
+            ]
+        )
+        out = profiles([encode(x.astype("<i2").tobytes())])
+        self.assertEqual(out["phase"][0, 0], 10)
+        self.assertTrue(np.all(out["cyclic"] <= 1 + 1e-12))
+
+    def test_isolation(self):
+        rng = np.random.default_rng(42)
+        seq = rng.normal(size=(1002, 2, 32, 32)).astype("f")
+        aux = rng.normal(size=(1002, 4))
+        a = conditional_scores(seq, [aux])
+        seq[-1] *= 50
+        aux[-1] *= 50
+        b = conditional_scores(seq, [aux])
+        np.testing.assert_array_equal(a[:-1], b[:-1])
 
     def test_channels(self):
         x = np.random.default_rng(42).integers(-1000, 1000, (160000, 2), dtype="<i2")
         self.assertEqual(sequence(x.tobytes()).shape, (2, 32, 32))
-        self.assertEqual(blocks(x.tobytes()).shape, (4, 2500))
+        self.assertEqual(profiles([encode(x.tobytes())])["separated"].shape, (1, 20))
         with self.assertRaises(ValueError):
-            blocks(x[:, [0, 0]].tobytes())
+            encode(x[:, [0, 0]].tobytes())
 
     def test_mask(self):
         z = np.zeros((2, 32, 4))

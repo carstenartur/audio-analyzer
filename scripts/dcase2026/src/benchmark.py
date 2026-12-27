@@ -11,8 +11,9 @@ from scipy.fft import rfft
 from scipy.stats import hmean
 
 from download import entries
-from envelopes import blocks, describe, read_pcm
+from envelopes import read_pcm
 from methods import NAMES, detect
+from profiles import encode, profiles
 from score import metrics
 
 
@@ -54,30 +55,39 @@ def prepare(stem):
         if len(lookup) != len(files):
             raise ValueError("Duplicate recording")
         ids = order(lookup)
-        audio = {"phase": [], "cyclic": [], "separated": []}
+        batch = []
         seq = []
         for key in ids:
             data = read_pcm(archive, lookup[key])
             seq.append(sequence(data))
-            for bucket, value in zip(
-                audio.values(), describe(blocks(data)), strict=True
-            ):
-                bucket.append(value)
-    return ids, np.stack(seq), {k: np.stack(v) for k, v in audio.items()}
+            batch.append(encode(data))
+    return ids, np.stack(seq), profiles(batch)
 
 
 def run():
-    totals = {k: [] for k in [*NAMES, "mean"]}
+    totals = {
+        k: []
+        for k in [
+            *NAMES,
+            "mean",
+            "unconditioned",
+            *["direct_" + k for k in NAMES],
+            "conditioned",
+        ]
+    }
     with open("standalone.csv", "w", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(["id", *totals])
         for stem in sorted(entries):
             ids, seq, audio = prepare(stem)
-            bank = detect(seq, audio, stem)[1000:]
+            bank, matched = detect(seq, audio, stem)
+            bank, matched = bank[1000:], matched[1000:]
             if not np.isfinite(bank).all():
                 raise ValueError("Non-finite score")
             test = ids[1000:]
-            scores = np.c_[bank, bank.mean(1)]
+            scores = np.c_[bank, bank.mean(1), matched, matched[:, 1:].mean(1)]
+            if not np.isfinite(scores).all():
+                raise ValueError("Non-finite matched scores")
             writer.writerows([[k, *row] for k, row in zip(test, scores, strict=True)])
             y = np.array(["_anomaly_" in k for k in test])
             source = np.array(["_source_" in k for k in test])
