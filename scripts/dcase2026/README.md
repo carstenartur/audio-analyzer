@@ -138,3 +138,48 @@ the frozen comparator. It adds measured audio processing, simulation,
 training (including JVM CPU), prediction and fusion. Reading and decoding,
 archive verification, reporting and separate tests are outside the budget.
 The 1,139.137514 second ceiling is checked after the comparison.
+
+## Dynamic stereo fault experiment
+
+The following runs a separate experiment in the same main/ directory.
+Archive any previous scores first as the CSV names are shared.
+
+```bash
+python ../src/test_dynamics.py
+python ../src/tracks.py
+python ../src/dynamics.py /absolute/path/to/reference.csv
+python ../src/fault_uncertainty.py
+```
+
+The optional reference.csv contains frozen scores as described above.
+Omit it for training and raw prediction only. The uncertainty calculation
+requires the comparison scores. Use the same ROOT and thread limits.
+
+1. For each clip, choose one carrier from the shared stereo spectrum with
+   a bonus for its octave. This is a proxy for a tonal component, with no
+   assumption that the peak measures shaft speed. For each complete 128 ms
+   frame, translate seven complex FFT bins around each component to bins
+   1 through 7 on a 16-sample grid. The original phase at frame start is
+   preserved. Each band's centre is bin 4 plus the sub-bin frequency offset
+   multiplied by its harmonic order.
+2. Fit each channel and component with Regelsuche ConditionedWaveform.
+   Each stored trajectory in *-tracks.npz contains amplitude, local phase
+   in radians and residual RMS. The underlying physical model for order h
+   in a frame is A cos(2 pi h f t + phase) with t local to that frame.
+   The final incomplete frame is discarded. This is a batch narrow-band
+   model, separate from the live display.
+3. On training recordings only, add phase-locked second harmonic energy,
+   slip the octave phase, vary interchannel delay, integrate a sinusoidal
+   speed fluctuation, add a decaying periodic excitation or apply a
+   temporary load change with integrated slowdown. Phase and amplitude
+   are changed at the fitted-component level. The residual is held fixed.
+   These are hypotheses, not a calibrated physical machine simulator.
+4. Calculate changes between adjacent circular phase means, harmonic
+   locking, channel coherence and amplitude and frequency dynamics.
+   Train six Regelsuche equations per machine on original/synthetic pairs.
+   The protocol uses the same splits, log-score weight and historical CPU
+   accounting as the band-power experiment. As before, zero in a formula
+   log is a validation fallback. The combined score includes all six terms
+   with fixed weights. Synthetic audit AUC is separate from the real
+   development metric. Do not select deployment settings from test labels.
+

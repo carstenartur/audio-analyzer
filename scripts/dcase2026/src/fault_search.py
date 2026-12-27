@@ -64,10 +64,14 @@ def evidence(x, normal, origin):
     )
 
 
-def model(original, synthetic, stem):
+def split_order():
     # 700 fitting pairs, 150 selection pairs and 150 untouched synthetic audit pairs.
     # Keep a recording and every transformation of it in the same partition.
-    ix = np.r_[0:693, 990:997, 693:841, 997:999, 841:990, 999, 1000:1200]
+    return np.r_[0:693, 990:997, 693:841, 997:999, 841:990, 999, 1000:1200]
+
+
+def model(original, synthetic, stem):
+    ix = split_order()
     normal = original[ix[:700]]
     clean = evidence(original[ix], normal, np.arange(1200))
     sets = [
@@ -78,14 +82,21 @@ def model(original, synthetic, stem):
         [4, 9, 8, 11],
         [5, 7, 3, 11],
     ]
+    fake = [
+        evidence(synthetic[ix[:1000], j], normal, np.arange(1000))
+        for j in range(len(sets))
+    ]
+    return fit_pairs(clean, fake, sets, stem + "-rules")
+
+
+def fit_pairs(clean, transformed, columns, log):
     tasks = []
-    for j, cols in enumerate(sets):
-        fake = evidence(synthetic[ix[:1000], j], normal, np.arange(1000))
+    for fake, cols in zip(transformed, columns, strict=True):
         paired = np.stack([clean[:1000, cols], fake[:, cols]], axis=1).reshape(2000, 4)
         x = np.vstack([paired, clean[1000:, cols]])
         x = ((x - paired[:1400].mean(0)) / paired[:1400].std(0).clip(0.01)).clip(-6, 6)
         tasks.append((x, np.r_[np.tile([-1.0, 1.0], 1000), np.zeros(200)]))
-    predictions = search(tasks, 1400, 1700, stem + "-rules")
+    predictions = search(tasks, 1400, 1700, log)
     if not np.isfinite(predictions).all():
         raise ValueError("Non-finite rule prediction")
     audit = predictions[1700:2000]
@@ -104,30 +115,37 @@ def write(name, header, rows):
         writer.writerows(rows)
 
 
-def run(reference=None):
+def run(reference=None, *, track_model=None, faults=FAULTS):
     records = []
     costs = []
     checks = []
     for stem in sorted(entries):
-        with np.load(stem + ".npz") as ar:
-            ids, original, synthetic = ar["ids"], ar["original"], ar["synthetic"]
+        suffix = ".npz" if track_model is None else "-tracks.npz"
+        with np.load(stem + suffix) as ar:
+            ids = ar["ids"]
             if (
                 len(set(ids)) != 1200
                 or not all("_train_normal_" in k for k in ids[:1000])
                 or not all("/test/" in k for k in ids[1000:])
             ):
                 raise ValueError("Mixed partitions")
-            start = cpu()
-            scores, audit = model(original, synthetic, stem)
+            if track_model is None:
+                original, synthetic = ar["original"], ar["synthetic"]
+                start = cpu()
+                scores, audit = model(original, synthetic, stem)
+            else:
+                tracks, hz, length = ar["tracks"], ar["hz"], ar["length"]
+                start = cpu()
+                scores, audit = track_model(tracks, hz, length, stem)
             combined = scores.mean(1)
             costs.append([stem, float(ar["cpu"]), cpu() - start])
             print(costs[-1], flush=True)
-            for k, v in zip(FAULTS, audit.T, strict=True):
+            for k, v in zip(faults, audit.T, strict=True):
                 checks.append([stem, k, roc_auc_score(np.tile([0, 1], 150), v)])
             records.extend(zip(ids[1000:], combined, *scores.T, strict=True))
     write("simulation", ["machine", "fault", "audit_auc"], checks)
     write("cpu", ["machine", "audio_and_simulation", "training_and_inference"], costs)
-    write("detectors", ["id", "mean", *FAULTS], records)
+    write("detectors", ["id", "mean", *faults], records)
     if reference is None:
         return
     with Path(reference).open() as stream:
@@ -145,7 +163,7 @@ def run(reference=None):
     # Fixed additive weight from the preceding stereo experiment.
     out = np.column_stack([base, bank[:, 0], base[:, None] * np.exp(0.015 * bank)])
     extra = cpu() - start
-    names = ["baseline", "standalone", "adaptive", *["plus_" + k for k in FAULTS]]
+    names = ["baseline", "standalone", "adaptive", *["plus_" + k for k in faults]]
     keys = np.array([r[0] for r in records])
     write("scores", ["id", *names], zip(keys, *out.T, strict=True))
     metrics_rows = []

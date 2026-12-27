@@ -9,4 +9,4 @@ done
 sha256sum -c src/JARS.sha256
 math="${1:?Pass the Regelsuche checkout containing the public equation and signal API}/regelsuche-math-algorithms/src/main/java/de/regelsuche/math/algorithms"
 javac -cp 'libs/*' -d classes "$math"/scientific/SparseEquationSearch.java \
-  "$math"/signals/{PeriodicStatistics,JointPower}.java src/{Profiles,Rules}.java
+  "$math"/signals/{PeriodicStatistics,JointPower}.java src/{Profiles,Rules,TrackFit}.java
