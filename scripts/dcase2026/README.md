@@ -92,3 +92,49 @@ is retained. In replay, unconditioned, direct_* and conditioned add 0.015
 times their score in log space while keeping the previous contribution.
 The conditioned score is the mean of the six direct_* values. Compare
 against unconditioned to isolate the contribution of the symbolic descriptors.
+
+## Simulated fault experiment
+
+[DCASE 2026 Task 2 rules](https://dcase.community/challenge2026/task-first-shot-unsupervised-anomalous-sound-detection-for-machine-condition-monitoring)
+exclude test recordings from training and permit simulated anomalies. This
+experiment uses only normal training clips from the 2026 development archives,
+no external sound, no pretrained weights and no earlier DCASE datasets.
+
+After building as above, run these commands inside main/ with ROOT and the
+thread settings exported. The reference argument is optional. Without it
+the runner writes detectors.csv and simulation.csv and skips the historical
+comparison. With it, scores.csv is overwritten in the current directory.
+
+```bash
+python ../src/test_simulation.py
+python ../src/simulate.py
+python ../src/fault_search.py /absolute/path/to/reference.csv
+python ../src/fault_uncertainty.py
+```
+
+The simulator modifies stereo band powers (64 ms frames, 125 Hz bands).
+It creates a narrow resonance, a harmonic series, a periodic impact train,
+amplitude modulation, high-frequency friction and a short attenuation.
+A shared perturbation is weaker on the far microphone. These are proxies
+for changes in machine sound. No physical fault labels are inferred.
+
+Per machine each of 1,000 normal recordings has six transformed versions.
+Each recording stays in one split together with all its variants. There
+are 700 original recordings for fitting, 150 for equation selection and
+normal calibration, and 150 for an independent synthetic audit. A fixed
+normal dictionary provides 12 neighbors based on far-channel power.
+Each training query excludes its own original. Six Regelsuche equations
+per machine predict -1 for normal and +1 for perturbed features, using
+only fit rows to generate candidates. Synthetic audit AUC measures the
+ability to recognize the simulator. The development metric uses only the
+1,400 real test clips. The fixed mean of the six calibrated scores adds
+0.015 times its value to the frozen log reference. Single-branch results
+are exploratory. The bootstrap keeps models fixed and resamples within
+machine, domain and label. Repeated development comparisons cannot establish
+performance on unseen evaluation machines.
+
+The historical CPU comparison charges 1,004.142711949 CPU seconds for
+the frozen comparator. It adds measured audio processing, simulation,
+training (including JVM CPU), prediction and fusion. Reading and decoding,
+archive verification, reporting and separate tests are outside the budget.
+The 1,139.137514 second ceiling is checked after the comparison.
