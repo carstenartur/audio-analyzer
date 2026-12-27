@@ -183,3 +183,48 @@ requires the comparison scores. Use the same ROOT and thread limits.
    with fixed weights. Synthetic audit AUC is separate from the real
    development metric. Do not select deployment settings from test labels.
 
+## Multiple carriers and stereo residuals
+
+Use the same archive directory, build and thread settings. Run in main/.
+The reference for this stage is the previous dynamics experiment's
+scores.csv, including the plus_phase_slip column. Copy that CSV to a
+separate location first. Each experiment writes its own scores.csv.
+
+```bash
+python ../src/test_multitone.py
+python ../src/multitone.py
+python ../src/multi_search.py /absolute/path/to/previous/scores.csv
+python ../src/fault_uncertainty.py
+```
+
+The optional comparison charges the entire prior dynamics pipeline
+(1057.06651854 CPU seconds) toward the unchanged 1139.137514 second limit.
+Without a reference the script emits the six detector scores and six raw
+controls. No prior predictions enter fitting. The archive checks and PCM
+decoding are outside the timed portion, as in the earlier experiments.
+
+* Select three carrier candidates using local spectral contrast and suppress
+  overlapping harmonic families. These are possible tones, not labeled shafts.
+* Track each local ridge over complete 128 ms frames within four bins of
+  its initial position. A three-frame average and parabolic interpolation
+  reduce jitter. This offline smoother uses future frames of the same clip.
+* Assign orders one through four by nearby peaks. Measure relative levels,
+  phase locking and deviations from integer multiples.
+* Weight phase and gain estimates by local spectral concentration on the
+  weaker channel. A loud signal on only one microphone cannot dominate.
+* Subtract confirmed sinusoidal components by orthogonal projection onto
+  integer FFT bins in rectangular frames. Model residual band energies
+  and their time variation across 32 frequency regions.
+* Estimate one propagation lag with GCC-PHAT within 32 samples and fit
+  positive band gains after alignment. This is a direct-path approximation.
+
+For each group, three normal-only Regelsuche equations predict related
+measurements. The first 550 source normals fit the equations, the next 150
+select against a zero predictor. The detector combines the normal-neighbor
+score of the group (65%) with that of its signed and absolute prediction
+errors (35%). A control uses only the original group. Both use the same
+source and target normal reference sets. The six-way mean and each
+individual score add 0.015 times their value to the frozen log reference.
+The bootstrap compares the fixed mixtures with the reference and the
+corresponding controls. Single additions are exploratory.
+

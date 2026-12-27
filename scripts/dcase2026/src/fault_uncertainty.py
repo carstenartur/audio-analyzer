@@ -70,7 +70,12 @@ def run():
         w.writerow(["left", "right", "delta", "low95", "high95"])
         for a, b in [
             (k, "baseline") for k in scores if k.startswith("plus_") or k == "adaptive"
-        ]:
+        ] + (
+            [("adaptive", "control")]
+            + [(k, k.replace("plus_", "raw_")) for k in scores if k.startswith("plus_")]
+            if "control" in scores
+            else []
+        ):
             d = scores[a] - scores[b]
             w.writerow([a, b, d[0], *np.percentile(d[1:], [2.5, 97.5])])
 
