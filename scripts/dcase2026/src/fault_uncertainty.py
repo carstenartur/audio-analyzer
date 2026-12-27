@@ -74,7 +74,15 @@ def run():
             [("adaptive", "control")]
             + [(k, k.replace("plus_", "raw_")) for k in scores if k.startswith("plus_")]
             if "control" in scores
-            else []
+            else (
+                [("adaptive", k) for k in ("guarded", "empirical", "global", "uniform")]
+                + [
+                    (k, "baseline")
+                    for k in ("guarded", "empirical", "global", "uniform")
+                ]
+                if "guarded" in scores
+                else []
+            )
         ):
             d = scores[a] - scores[b]
             w.writerow([a, b, d[0], *np.percentile(d[1:], [2.5, 97.5])])

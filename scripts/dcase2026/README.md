@@ -228,3 +228,36 @@ individual score add 0.015 times their value to the frozen log reference.
 The bootstrap compares the fixed mixtures with the reference and the
 corresponding controls. Single additions are exploratory.
 
+## Normal-only state selection
+
+Keep a separate copy of the preceding multi_search scores.csv. In a clean
+main directory with the same archive configuration and compiled classes run
+
+```bash
+python ../src/multitone.py
+python ../src/state_selection.py /absolute/path/to/previous/scores.csv
+python ../src/fault_uncertainty.py
+```
+
+Four acoustic clusters per machine approximate operating states. They use
+log carrier frequency, residual level, spectral tilt and tonality from the
+first 700 shuffled source normals and ten target normals. They are not
+ground-truth speed or load labels. The six previous detectors stay fixed.
+On 180 further source normals, Regelsuche predicts each detector's bounded
+upper-tail loss from the four context variables. Another 60 normals validate
+the equations. For each cluster, average predicted loss and observed loss
+with equal weights, shrinking the latter toward the pooled loss with 12
+pseudo-observations. Choose the minimum before scoring test examples.
+The last 50 source normals per machine audit the proxy independently.
+
+The selected term replaces tracking with its original log weight 0.015.
+Baseline and uniform scores must reproduce the prior tracking and mean
+variants. Guarded switching requires 12 observations and an improvement
+over tracking exceeding one standard error. Empirical selection drops the
+risk equations. Global selection pools all states per machine. Inspect
+*-policy.json, *-risk.txt, normal_audit.csv, routes.csv and contrasts.csv.
+Low normal loss does not guarantee separation from actual anomalies.
+Budget accounting charges the frozen upstream pipeline once, plus stereo
+features, detector and selector fitting, routing and fusion. Archive I/O
+and post-hoc metric and uncertainty calculations remain outside the budget.
+
