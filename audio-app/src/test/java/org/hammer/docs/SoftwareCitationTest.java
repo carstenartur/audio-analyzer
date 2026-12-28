@@ -112,6 +112,13 @@ class SoftwareCitationTest {
   @Test
   void documentationSeparatesHistoricalPreviewFromStableSdk() throws IOException {
     String readme = Files.readString(ROOT.resolve("README.md"));
+    assertTrue(readme.contains("## AI-use disclosure"));
+    assertTrue(readme.contains("AI-assisted contributions from GitHub Copilot"));
+    assertTrue(readme.contains("https://github.com/carstenartur/audio-analyzer/pull/250"));
+    assertTrue(
+        readme.contains(
+            "https://github.com/carstenartur/audio-analyzer/commit/200973fa074ea22d3745a42085acfa3a9078f311"));
+    assertTrue(readme.contains("verification is not independent human review."));
     assertTrue(
         readme.contains(
             "https://zenodo.org/badge/DOI/" + PROJECT + ".svg)](https://doi.org/" + PROJECT + ")"));

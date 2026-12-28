@@ -210,6 +210,15 @@ labelled as fixed example data. The nine Java2D illustrations have a separate re
 tests; they are not evidence of an interactive Swing session. Every image also requires visual review.
 See the [complete image inventory and dated QA record](docs/qa/documentation-visual-review-2026-11-20.md).
 
+## AI-use disclosure
+
+The development history includes documented AI-assisted contributions from GitHub Copilot,
+including [Spring Boot and HTTP workbench integration (PR #250)](https://github.com/carstenartur/audio-analyzer/pull/250)
+([merged source](https://github.com/carstenartur/audio-analyzer/commit/200973fa074ea22d3745a42085acfa3a9078f311)).
+This record does not establish a contribution percentage, artifact-specific attribution
+where it is undocumented, or AI-assisted mathematical derivation. Automated
+verification is not independent human review.
+
 ## Citation and license
 
 SciCrunch-approved resource citation: **Audio Analyzer, RRID:SCR_029479** ([resource resolver](https://scicrunch.org/resolver/SCR_029479)). Include the RRID alongside the DOI of the exact software release used. The RRID identifies the resource across versions and does not imply scientific validation.
