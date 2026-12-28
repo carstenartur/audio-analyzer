@@ -65,3 +65,61 @@ python ../src/stereo_study.py evaluation /absolute/path/to/dcase2026_task2_evalu
 Local predictions stay in the evaluator checkout. Do not commit the data,
 generated teams directory, fitted equations or raw predictions.
 
+## Results on 28 December 2026
+
+[Run 52386965782](https://github.com/carstenartur/audio-analyzer/actions/runs/52386965782)
+at [9210f4c](https://github.com/carstenartur/audio-analyzer/commit/9210f4c807c43fa4bfd57f38e11cc390d10fdccf)
+passed 30 standalone tests. All 17 archive digests matched.
+The primary score fell 6.24 points short of the historical 62.86 development
+reference. The original system depended on stored development predictions,
+so this comparison does not isolate a change to any one component.
+
+| Development variant | Score |
+|---|---:|
+| Global stereo control with equations | 56.1918 |
+| Independent bands | 55.9222 |
+| Bands with relative deviation pooling | 55.8431 |
+| Bands with relative deviation pooling without the rule term | 55.7439 |
+| Fixed 15% neural contribution | 56.6721 |
+| Predeclared joint model | 56.6206 |
+
+| Dataset | Machine | Source AUC | Target AUC | pAUC | Harmonic |
+|---|---|---:|---:|---:|---:|
+| Development | ToyCarEmu | 45.980 | 75.460 | 50.421 | 54.711 |
+| Development | ToyCar_r2 | 47.680 | 77.600 | 54.105 | 57.315 |
+| Development | bearingEmu | 56.880 | 58.560 | 53.947 | 56.397 |
+| Development | fan | 48.660 | 59.200 | 53.316 | 53.382 |
+| Development | gearboxEmu | 51.760 | 56.360 | 49.947 | 52.554 |
+| Development | sliderEmu | 60.520 | 68.700 | 55.053 | 60.921 |
+| Development | valveEmu | 59.520 | 82.280 | 52.526 | 62.509 |
+| Evaluation | BlowerDustCollector | 69.580 | 85.740 | 63.684 | 71.878 |
+| Evaluation | Sander | 59.020 | 55.480 | 54.263 | 56.183 |
+| Evaluation | SewingMachine | 60.960 | 63.200 | 58.737 | 60.911 |
+| Evaluation | ToothBrush | 57.680 | 63.120 | 55.737 | 58.684 |
+| Evaluation | ToyDrone | 56.500 | 57.580 | 51.263 | 54.972 |
+
+The unmodified evaluator returned **59.98055006864041** on 1,000 evaluation
+queries from the five new machine types. This equals the independent harmonic
+mean over all 15 metrics. The published MSE and Mahalanobis baselines achieved
+59.8029 and 54.7628 on that split. The new result falls between published
+system positions 65 and 66. The difference from MSE is small and has not
+been established as statistically significant. This retrospective comparison
+confers no competition rank. See the [official results](https://dcase.community/challenge2026/task-first-shot-unsupervised-anomalous-sound-detection-for-machine-condition-monitoring-results).
+
+| Charged CPU seconds | Development | Evaluation |
+|---|---:|---:|
+| WAV features | 31.860 | 20.899 |
+| Simulation and simulated features | 21.251 | 13.982 |
+| Fitting, selection and prediction | 27.261 | 18.508 |
+| Total | 80.373 | 53.388 |
+| Ceiling | 1139.138 | 813.670 |
+
+The fitting stage retained 112/112 development equations and 74/80 evaluation
+equations. Synthetic audit AUC averaged 83.01% and 75.89% respectively.
+Every network reached the 90-iteration cap with a convergence warning.
+Each selected blend retained the maximum 16% neural contribution. The
+synthetic criterion failed to improve on the fixed 15% blend on development.
+The test cases are disjoint from training, but repeated development studies
+limit generalization claims. The evaluation set has now also been inspected.
+Treat future tuning against it as exploratory.
+
