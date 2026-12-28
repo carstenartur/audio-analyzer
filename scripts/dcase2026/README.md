@@ -7,8 +7,8 @@ locally. No audio, model checkpoints or previous predictions are included.
 ## Run on Linux
 
 Use JDK 25, Python 3.12 in a virtual environment, curl and sha256sum.
-Use the [Regelsuche companion draft](https://github.com/carstenartur/Regelsuche/pull/1812)
-at commit 4d0ee14f4c2109d96f794197ad7257d1dfd6176c for the three math sources.
+Use the [merged Regelsuche changes](https://github.com/carstenartur/Regelsuche/pull/1812)
+at commit 4f068e2ffdce2e28e01dffb3bca37bee8274627b for the three math sources.
 Set ROOT to the directory containing the seven dev_*.zip files (including
 dev_ToyCar_r2.zip). Run from scripts/dcase2026.
 
@@ -18,7 +18,7 @@ export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 python -m pip install -r requirements.txt
 bash build.sh /absolute/path/to/Regelsuche
 cd main
-python ../src/test_benchmark.py
+python -m unittest discover -s ../src -p 'test_*.py'
 python ../src/benchmark.py
 # Optional, with externally supplied frozen comparator scores
 python ../src/replay.py /absolute/path/to/reference.csv
