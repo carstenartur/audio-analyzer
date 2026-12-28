@@ -244,7 +244,9 @@ plugin order, compensate latency or prove a unique physical chain. Use short cli
 In the desktop app select **File → Identify reference effects**. Supply UTF-8 CSV
 without a header, one sample per row in the order dry, processed, validation dry,
 validation processed. Use decimal points and the same rate for both pairs.
-Keep at least 100 ms and at most 96,000 rows. Edit the four parameters and
-recalculate validation error. Repeated tuning on this pair requires a fresh
-holdout before reporting a final score. ReferenceEffectsDialogTest uses a
-noisy synthetic probe between grid points and a second independent signal.
+Use an integer rate from 8,000 to 384,000 Hz. Each column must have a
+nonzero sample and only finite values. Keep at least 100 ms and at most
+96,000 rows. Edit the four parameters and recalculate validation error.
+Repeated tuning on this pair requires a fresh holdout before reporting a final
+score. ReferenceEffectsDialogTest uses a noisy synthetic probe between grid
+points and a second independent signal.

@@ -29,9 +29,7 @@ public final class ReferenceEffects {
     }
 
     public double[] render(double[] dry, int rate) {
-      if (rate < 8000 || rate > 384000) {
-        throw new IllegalArgumentException("Invalid sample rate");
-      }
+      validateRate(rate);
       int delay = (int) Math.round(rate * 0.031);
       double alpha = -Math.expm1(-2 * Math.PI * 250 / rate);
       double low = 0;
@@ -73,24 +71,33 @@ public final class ReferenceEffects {
     return sum / a.length;
   }
 
+  private static void validateRate(int rate) {
+    if (rate < 8000 || rate > 384000) {
+      throw new IllegalArgumentException("Invalid sample rate");
+    }
+  }
+
   private static void validate(double[] dry, double[] wet, int rate) {
-    if (dry.length != wet.length || dry.length < rate / 10) {
+    if (dry.length != wet.length || 10L * dry.length < rate) {
       throw new IllegalArgumentException("Expected aligned probes of at least 100 ms");
     }
-    double energy = 0;
+    boolean drySignal = false;
+    boolean wetSignal = false;
     for (int i = 0; i < dry.length; i++) {
       if (!(Math.abs(dry[i]) <= 1 && Math.abs(wet[i]) <= 32)) {
         throw new IllegalArgumentException("Invalid amplitude");
       }
-      energy += dry[i] * dry[i];
+      drySignal |= dry[i] != 0;
+      wetSignal |= wet[i] != 0;
     }
-    if (energy == 0) {
+    if (!drySignal || !wetSignal) {
       throw new IllegalArgumentException("Silent probe");
     }
   }
 
   public static Fit identify(
       double[] dry, double[] wet, double[] checkDry, double[] checkWet, int rate) {
+    validateRate(rate);
     validate(dry, wet, rate);
     validate(checkDry, checkWet, rate);
     Settings best = new Settings(1, 1, 0, 0);
