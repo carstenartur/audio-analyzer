@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DelayTable.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Audio Analyzer Experimental Acoustic</a> &gt; <a href="index.source.html" class="el_package">org.hammer.audio.experimental.acoustic.design</a> &gt; <span class="el_source">DelayTable.java</span></div><h1>DelayTable.java</h1><pre class="source lang-java linenums">package org.hammer.audio.experimental.acoustic.design;
+
+import de.regelsuche.sdk.optimization.MeasurementPlanning;
+import java.io.IOException;
+import java.io.Writer;
+import java.util.ArrayList;
+import java.util.List;
+import org.hammer.audio.geometry.Vector2;
+
+/** Rounds the difference of direct-path propagation distances once, after conversion to samples. */
+final class DelayTable {
+  private final List&lt;Pair&gt; pairs;
+  private final int[][] readings;
+
+  /** Indices refer to candidate microphones, in increasing order. */
+<span class="fc" id="L16">  record Pair(int a, int b) {</span>
+    String label() {
+<span class="fc" id="L18">      return &quot;m&quot; + a + &quot;-m&quot; + b;</span>
+    }
+  }
+
+<span class="fc" id="L22">  DelayTable(DelayExperiment input, List&lt;Vector2&gt; points, List&lt;Integer&gt; microphones) {</span>
+<span class="fc" id="L23">    List&lt;Pair&gt; columns = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L24" title="All 2 branches covered.">    for (int a : microphones) {</span>
+<span class="fc bfc" id="L25" title="All 2 branches covered.">      for (int b : microphones) {</span>
+<span class="fc bfc" id="L26" title="All 2 branches covered.">        if (a &lt; b) {</span>
+<span class="fc" id="L27">          columns.add(new Pair(a, b));</span>
+        }
+<span class="fc" id="L29">      }</span>
+<span class="fc" id="L30">    }</span>
+<span class="fc" id="L31">    pairs = List.copyOf(columns);</span>
+<span class="fc" id="L32">    readings = new int[points.size()][pairs.size()];</span>
+<span class="fc bfc" id="L33" title="All 2 branches covered.">    for (int i = 0; i &lt; points.size(); i++) {</span>
+<span class="fc bfc" id="L34" title="All 2 branches covered.">      for (int c = 0; c &lt; pairs.size(); c++) {</span>
+<span class="fc" id="L35">        Pair pair = pairs.get(c);</span>
+<span class="fc" id="L36">        double first = points.get(i).distanceTo(input.microphones().get(pair.a()));</span>
+<span class="fc" id="L37">        double second = points.get(i).distanceTo(input.microphones().get(pair.b()));</span>
+<span class="fc" id="L38">        double delay = (first - second) * input.sampleRateHz() / input.speedMetersPerSecond();</span>
+<span class="pc bpc" id="L39" title="2 of 4 branches missed.">        if (!Double.isFinite(delay) || Math.abs(delay) &gt;= Integer.MAX_VALUE / 2) {</span>
+<span class="nc" id="L40">          throw new IllegalArgumentException(&quot;Delay out of supported integer range&quot;);</span>
+        }
+<span class="fc" id="L42">        readings[i][c] = (int) Math.round(delay);</span>
+      }
+    }
+<span class="fc" id="L45">  }</span>
+
+  MeasurementPlanning.ColumnPlan search(int maximumPairs, long remainingWork) {
+<span class="fc" id="L48">    return MeasurementPlanning.selectColumns(readings, maximumPairs, remainingWork);</span>
+  }
+
+  List&lt;String&gt; labels(int[] columns) {
+<span class="fc" id="L52">    List&lt;String&gt; names = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L53" title="All 2 branches covered.">    for (int column : columns) {</span>
+<span class="fc" id="L54">      Pair pair = pairs.get(column);</span>
+<span class="fc" id="L55">      names.add(pair.label());</span>
+    }
+<span class="fc" id="L57">    return List.copyOf(names);</span>
+  }
+
+  List&lt;Integer&gt; signature(int row, int[] columns) {
+<span class="fc" id="L61">    List&lt;Integer&gt; values = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L62" title="All 2 branches covered.">    for (int column : columns) {</span>
+<span class="fc" id="L63">      values.add(readings[row][column]);</span>
+    }
+<span class="fc" id="L65">    return List.copyOf(values);</span>
+  }
+
+  MeasurementPlanning.ColumnScore score(int[] columns) {
+<span class="fc" id="L69">    return MeasurementPlanning.scoreColumns(readings, columns);</span>
+  }
+
+  /**
+   * All available unit-cost pairs are exported, so the independent search can also reject cheaper
+   * alternatives.
+   */
+  void export(Writer destination) throws IOException {
+<span class="fc" id="L77">    destination.write(&quot;id\tclass\tbaseline&quot;);</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">    for (Pair p : pairs) {</span>
+<span class="fc" id="L79">      destination.write('\t');</span>
+<span class="fc" id="L80">      destination.write(p.label());</span>
+<span class="fc" id="L81">    }</span>
+<span class="fc" id="L82">    destination.write('\n');</span>
+<span class="fc bfc" id="L83" title="All 2 branches covered.">    for (int i = 0; i &lt; readings.length; i++) {</span>
+<span class="fc" id="L84">      destination.write(&quot;p&quot; + i + &quot;\tp&quot; + i + &quot;\t&quot;);</span>
+<span class="fc bfc" id="L85" title="All 2 branches covered.">      for (int delay : readings[i]) {</span>
+<span class="fc" id="L86">        destination.write('\t');</span>
+<span class="fc" id="L87">        destination.write(Integer.toString(delay));</span>
+      }
+<span class="fc" id="L89">      destination.write('\n');</span>
+    }
+<span class="fc" id="L91">  }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

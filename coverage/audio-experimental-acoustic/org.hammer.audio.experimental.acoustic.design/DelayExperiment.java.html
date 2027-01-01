@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DelayExperiment.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Audio Analyzer Experimental Acoustic</a> &gt; <a href="index.source.html" class="el_package">org.hammer.audio.experimental.acoustic.design</a> &gt; <span class="el_source">DelayExperiment.java</span></div><h1>DelayExperiment.java</h1><pre class="source lang-java linenums">package org.hammer.audio.experimental.acoustic.design;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import org.hammer.audio.acquisition.Microphone;
+import org.hammer.audio.experimental.acoustic.simulation.Room2D;
+import org.hammer.audio.experimental.acoustic.simulation.SimulatedMicrophoneArraySource;
+import org.hammer.audio.experimental.acoustic.simulation.SimulationScenarios;
+import org.hammer.audio.geometry.Vector2;
+
+/**
+ * Input to finite, direct-path integer-delay design. Coordinates and propagation speed use metres
+ * and seconds.
+ *
+ * @param microphones candidate microphone positions in metres
+ * @param microphonesToUse exact number of installed microphones per layout
+ * @param training discrete source positions used to select the layout and probes
+ * @param heldOut independent source positions used to evaluate the selected plan
+ * @param pairBudget maximum number of simultaneously read microphone pairs
+ * @param sampleRateHz delay quantization rate in samples per second
+ * @param speedMetersPerSecond sound propagation speed in metres per second
+ * @param errorSamples maximum absolute measurement error per pair after quantization
+ */
+public record DelayExperiment(
+    List&lt;Vector2&gt; microphones,
+    int microphonesToUse,
+    List&lt;Vector2&gt; training,
+    List&lt;Vector2&gt; heldOut,
+    int pairBudget,
+    int sampleRateHz,
+    double speedMetersPerSecond,
+    double errorSamples) {
+<span class="fc" id="L35">  public DelayExperiment {</span>
+<span class="fc" id="L36">    microphones = List.copyOf(microphones);</span>
+<span class="fc" id="L37">    training = List.copyOf(training);</span>
+<span class="fc" id="L38">    heldOut = List.copyOf(heldOut);</span>
+<span class="pc bpc" id="L39" title="3 of 6 branches missed.">    if (microphones.size() &gt; 12</span>
+        || microphonesToUse &lt; 2
+        || microphonesToUse &gt; 6
+<span class="pc bpc" id="L42" title="1 of 2 branches missed.">        || microphonesToUse &gt; microphones.size()) {</span>
+<span class="nc" id="L43">      throw new IllegalArgumentException(</span>
+          &quot;Select 2..6 microphones from at most 12 candidate positions&quot;);
+    }
+<span class="pc bpc" id="L46" title="1 of 2 branches missed.">    if (new HashSet&lt;&gt;(microphones).size() != microphones.size()) {</span>
+<span class="nc" id="L47">      throw new IllegalArgumentException(&quot;Duplicate microphone position&quot;);</span>
+    }
+<span class="fc" id="L49">    validatePoints(training);</span>
+<span class="fc bfc" id="L50" title="All 2 branches covered.">    if (!heldOut.isEmpty()) {</span>
+<span class="fc" id="L51">      validatePoints(heldOut);</span>
+<span class="fc bfc" id="L52" title="All 2 branches covered.">      if (!Collections.disjoint(training, heldOut)) {</span>
+<span class="fc" id="L53">        throw new IllegalArgumentException(&quot;Held-out positions must be disjoint from training&quot;);</span>
+      }
+    }
+<span class="pc bpc" id="L56" title="4 of 8 branches missed.">    if (pairBudget &lt; 0</span>
+        || pairBudget &gt; microphonesToUse * (microphonesToUse - 1) / 2
+        || sampleRateHz &lt;= 0
+        || speedMetersPerSecond &lt;= 0
+<span class="pc bpc" id="L60" title="2 of 4 branches missed.">        || !Double.isFinite(speedMetersPerSecond)</span>
+        || errorSamples &lt; 0
+<span class="pc bpc" id="L62" title="1 of 2 branches missed.">        || !Double.isFinite(errorSamples)) {</span>
+<span class="nc" id="L63">      throw new IllegalArgumentException(&quot;Invalid pair budget, rate, speed or error&quot;);</span>
+    }
+<span class="fc" id="L65">  }</span>
+
+  private static void validatePoints(List&lt;Vector2&gt; points) {
+<span class="pc bpc" id="L68" title="3 of 6 branches missed.">    if (points.size() &lt; 2 || points.size() &gt; 512 || new HashSet&lt;&gt;(points).size() != points.size()) {</span>
+<span class="nc" id="L69">      throw new IllegalArgumentException(&quot;Supply 2..512 distinct source positions per grid&quot;);</span>
+    }
+<span class="fc" id="L71">  }</span>
+
+  /** The project's single-source simulation geometry with training and shifted evaluation grids. */
+  public static DelayExperiment simulation() {
+<span class="fc" id="L75">    SimulationScenarios.SimulationScenario scenario = SimulationScenarios.singleSource();</span>
+<span class="fc" id="L76">    double width = scenario.room().widthMeters();</span>
+<span class="fc" id="L77">    double height = scenario.room().heightMeters();</span>
+<span class="fc" id="L78">    List&lt;Vector2&gt; microphones =</span>
+<span class="fc" id="L79">        scenario.array().microphones().stream().map(Microphone::positionMeters).toList();</span>
+<span class="fc" id="L80">    return new DelayExperiment(</span>
+        microphones,
+<span class="fc" id="L82">        microphones.size(),</span>
+<span class="fc" id="L83">        grid(width, height, 9, 0),</span>
+<span class="fc" id="L84">        grid(width, height, 8, 0.5),</span>
+<span class="fc" id="L85">        microphones.size() * (microphones.size() - 1) / 2,</span>
+<span class="fc" id="L86">        (int) scenario.sampleRate(),</span>
+        SimulatedMicrophoneArraySource.DEFAULT_SPEED_OF_SOUND_METERS_PER_SECOND,
+        0);
+  }
+
+  /** Four-of-eight search among corners and side midpoints, inset 15 cm in the simulation room. */
+  public static DelayExperiment perimeter() {
+<span class="fc" id="L93">    DelayExperiment base = simulation();</span>
+<span class="fc" id="L94">    Room2D room = SimulationScenarios.singleSource().room();</span>
+<span class="fc" id="L95">    double left = 0.15;</span>
+<span class="fc" id="L96">    double right = room.widthMeters() - left;</span>
+<span class="fc" id="L97">    double top = room.heightMeters() - left;</span>
+<span class="fc" id="L98">    double middleX = room.widthMeters() / 2;</span>
+<span class="fc" id="L99">    double middleY = room.heightMeters() / 2;</span>
+<span class="fc" id="L100">    List&lt;Vector2&gt; sites =</span>
+<span class="fc" id="L101">        List.of(</span>
+            new Vector2(left, left),
+            new Vector2(right, left),
+            new Vector2(right, top),
+            new Vector2(left, top),
+            new Vector2(middleX, left),
+            new Vector2(right, middleY),
+            new Vector2(middleX, top),
+            new Vector2(left, middleY));
+<span class="fc" id="L110">    return new DelayExperiment(</span>
+        sites,
+        4,
+<span class="fc" id="L113">        base.training(),</span>
+<span class="fc" id="L114">        base.heldOut(),</span>
+        2,
+<span class="fc" id="L116">        base.sampleRateHz(),</span>
+<span class="fc" id="L117">        base.speedMetersPerSecond(),</span>
+        1);
+  }
+
+  private static List&lt;Vector2&gt; grid(double width, double height, int n, double offset) {
+<span class="fc" id="L122">    List&lt;Vector2&gt; points = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L123" title="All 2 branches covered.">    for (int y = 0; y &lt; n; y++) {</span>
+<span class="fc bfc" id="L124" title="All 2 branches covered.">      for (int x = 0; x &lt; n; x++) {</span>
+<span class="fc" id="L125">        points.add(</span>
+            new Vector2(
+                width * (x + offset) / (n - 1 + 2 * offset),
+                height * (y + offset) / (n - 1 + 2 * offset)));
+      }
+    }
+<span class="fc" id="L131">    return points;</span>
+  }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

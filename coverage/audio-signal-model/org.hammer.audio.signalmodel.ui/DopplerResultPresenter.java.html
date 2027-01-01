@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DopplerResultPresenter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Audio Analyzer Signal Model</a> &gt; <a href="index.source.html" class="el_package">org.hammer.audio.signalmodel.ui</a> &gt; <span class="el_source">DopplerResultPresenter.java</span></div><h1>DopplerResultPresenter.java</h1><pre class="source lang-java linenums">package org.hammer.audio.signalmodel.ui;
+
+import java.util.Locale;
+import org.hammer.audio.signalmodel.doppler.DopplerPassByModel;
+import org.hammer.audio.signalmodel.doppler.DopplerSpeedEstimator;
+
+/** Conditional estimates and rejection reasons, without implying statistical confidence. */
+final class DopplerResultPresenter {
+  private DopplerResultPresenter() {
+    // Static presentation helper.
+  }
+
+<span class="fc" id="L13">  record ResultText(</span>
+      String summary, String parameters, String quality, String sensitivity, String formula) {
+    // Display strings are immutable and contain no inferred result for rejected fits.
+  }
+
+  static ResultText present(DopplerSpeedEstimator.Result result) {
+<span class="fc" id="L19">    DopplerSpeedEstimator.Diagnostics diagnostics = result.diagnostics();</span>
+    String quality =
+<span class="pc bpc" id="L21" title="1 of 2 branches missed.">        Double.isFinite(diagnostics.rmsErrorHz())</span>
+<span class="fc" id="L22">            ? String.format(</span>
+                Locale.GERMAN,
+                &quot;%d Messpunkte · Frequenz-RMS-Fehler %.3f Hz · Abdeckung davor/danach %.1f / %.1f&quot;
+                    + &quot; Übergangsbreiten&quot;,
+<span class="fc" id="L26">                diagnostics.observationCount(),</span>
+<span class="fc" id="L27">                diagnostics.rmsErrorHz(),</span>
+<span class="fc" id="L28">                diagnostics.approachCoverageWidths(),</span>
+<span class="fc" id="L29">                diagnostics.departureCoverageWidths())</span>
+<span class="pc" id="L30">            : diagnostics.observationCount() + &quot; Messpunkte · kein auswertbarer Frequenzverlauf&quot;;</span>
+<span class="fc bfc" id="L31" title="All 2 branches covered.">    if (result.model().isEmpty()) {</span>
+<span class="fc" id="L32">      return new ResultText(</span>
+<span class="fc" id="L33">          &quot;Keine Geschwindigkeit: &quot; + rejection(result.status()),</span>
+          &quot;Die Messdaten rechtfertigen unter diesen Annahmen keine Geschwindigkeitsangabe.&quot;,
+          quality,
+          &quot;Zeitblock-Auslassung: keine stabile Sensitivitätsauswertung verfügbar&quot;,
+          &quot;f(t) = …&quot;);
+    }
+<span class="fc" id="L39">    String sensitivity =</span>
+        diagnostics
+<span class="fc" id="L41">            .sensitivityRange()</span>
+<span class="fc" id="L42">            .map(</span>
+                range -&gt;
+<span class="fc" id="L44">                    String.format(</span>
+                        Locale.GERMAN,
+                        &quot;Zeitblock-Auslassung: %.1f–%.1f km/h · Sensitivitätsbereich, kein&quot;
+                            + &quot; Konfidenzintervall&quot;,
+<span class="fc" id="L48">                        range.minimumMetresPerSecond() * 3.6,</span>
+<span class="fc" id="L49">                        range.maximumMetresPerSecond() * 3.6))</span>
+<span class="fc" id="L50">            .orElse(&quot;Zeitblock-Auslassung: keine stabile Sensitivitätsauswertung verfügbar&quot;);</span>
+<span class="fc" id="L51">    DopplerPassByModel model = result.model().orElseThrow();</span>
+<span class="fc" id="L52">    return new ResultText(</span>
+<span class="fc" id="L53">        String.format(</span>
+<span class="fc" id="L54">            Locale.GERMAN, &quot;%.1f km/h · bedingte Modellschätzung&quot;, model.speedKilometresPerHour()),</span>
+<span class="fc" id="L55">        String.format(</span>
+            Locale.GERMAN,
+            &quot;Kleinster Abstand %.2f m · geschätzter konstanter Quellton %.1f Hz ·&quot;
+                + &quot; Schallgeschwindigkeit %.1f m/s&quot;,
+<span class="fc" id="L59">            model.closestDistanceMetres(),</span>
+<span class="fc" id="L60">            model.sourceFrequencyHz(),</span>
+<span class="fc" id="L61">            model.soundSpeedMetresPerSecond()),</span>
+        quality,
+        sensitivity,
+<span class="fc" id="L64">        model.frequencyExpression());</span>
+  }
+
+  private static String rejection(DopplerSpeedEstimator.Status status) {
+<span class="pc bpc" id="L68" title="8 of 9 branches missed.">    return switch (status) {</span>
+<span class="nc" id="L69">      case CONDITIONAL_ESTIMATE -&gt; &quot;Modell nicht verfügbar&quot;;</span>
+<span class="nc" id="L70">      case INSUFFICIENT_OBSERVATIONS -&gt; &quot;mindestens 24 geeignete Messpunkte erforderlich&quot;;</span>
+<span class="nc" id="L71">      case OBSERVATION_LIMIT -&gt; &quot;zu viele Messpunkte&quot;;</span>
+<span class="fc" id="L72">      case INSUFFICIENT_PASSAGE_COVERAGE -&gt; &quot;Annäherung und Entfernung nicht ausreichend erfasst&quot;;</span>
+<span class="nc" id="L73">      case UNRESOLVED_FREQUENCY_SHIFT -&gt; &quot;Frequenzverschiebung nicht auflösbar&quot;;</span>
+<span class="nc" id="L74">      case ILL_CONDITIONED_PARAMETERS -&gt; &quot;Parameter oder Auslassungstests nicht stabil&quot;;</span>
+<span class="nc" id="L75">      case MODEL_MISMATCH -&gt; &quot;Frequenzverlauf passt nicht ausreichend zum Modell&quot;;</span>
+<span class="nc" id="L76">      case PARAMETER_AT_SEARCH_BOUNDARY -&gt; &quot;Parameter liegen an der Suchgrenze&quot;;</span>
+<span class="nc" id="L77">      case CANCELLED -&gt; &quot;Auswertung abgebrochen&quot;;</span>
+    };
+  }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

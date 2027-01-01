@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>StreamingSignalModel.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Audio Analyzer Signal Model</a> &gt; <a href="index.source.html" class="el_package">org.hammer.audio.signalmodel</a> &gt; <span class="el_source">StreamingSignalModel.java</span></div><h1>StreamingSignalModel.java</h1><pre class="source lang-java linenums">package org.hammer.audio.signalmodel;
+
+import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
+import org.hammer.audio.plugin.runtime.PluginAudioBlock;
+
+/**
+ * Collects contiguous windows quickly and fits only the latest pending window on its own worker.
+ * Source changes and gaps invalidate old work; they never join disconnected audio into one fit.
+ */
+public final class StreamingSignalModel implements AutoCloseable {
+  private final SignalModelSettings settings;
+  private final Consumer&lt;SignalModelSnapshot&gt; output;
+  private final Consumer&lt;String&gt; status;
+  private final ExecutorService worker;
+  private final double[] ring;
+<span class="fc" id="L23">  private final AtomicReference&lt;Window&gt; pending = new AtomicReference&lt;&gt;();</span>
+<span class="fc" id="L24">  private final AtomicBoolean scheduled = new AtomicBoolean();</span>
+<span class="fc" id="L25">  private final AtomicBoolean closed = new AtomicBoolean();</span>
+<span class="fc" id="L26">  private final AtomicLong epoch = new AtomicLong();</span>
+<span class="fc" id="L27">  private final ReentrantLock stateLock = new ReentrantLock();</span>
+<span class="fc" id="L28">  private long generation = -1;</span>
+  private double sampleRate;
+<span class="fc" id="L30">  private long expectedFrame = -1;</span>
+  private int ringSize;
+  private int ringPosition;
+  private int framesSinceFit;
+<span class="fc" id="L34">  private long activeEpoch = -1;</span>
+  private TonalModelFitter fitter;
+  private SignalModelSnapshot previous;
+
+  public StreamingSignalModel(
+<span class="fc" id="L39">      SignalModelSettings settings, Consumer&lt;SignalModelSnapshot&gt; output, Consumer&lt;String&gt; status) {</span>
+<span class="fc" id="L40">    this.settings = Objects.requireNonNull(settings, &quot;settings&quot;);</span>
+<span class="fc" id="L41">    this.output = Objects.requireNonNull(output, &quot;output&quot;);</span>
+<span class="fc" id="L42">    this.status = Objects.requireNonNull(status, &quot;status&quot;);</span>
+<span class="fc" id="L43">    ring = new double[settings.windowSamples()];</span>
+<span class="fc" id="L44">    worker =</span>
+<span class="fc" id="L45">        Executors.newSingleThreadExecutor(</span>
+            task -&gt; {
+<span class="fc" id="L47">              Thread thread = new Thread(task, &quot;SignalModelFit&quot;);</span>
+<span class="fc" id="L48">              thread.setDaemon(true);</span>
+<span class="fc" id="L49">              return thread;</span>
+            });
+<span class="fc" id="L51">  }</span>
+
+  /** Fast bounded copy; numerical fitting never runs on the caller's thread. */
+  public void accept(PluginAudioBlock block) {
+<span class="fc" id="L55">    stateLock.lock();</span>
+    try {
+<span class="pc bpc" id="L57" title="1 of 2 branches missed.">      if (closed.get()) {</span>
+<span class="nc" id="L58">        return;</span>
+      }
+<span class="pc bpc" id="L60" title="1 of 2 branches missed.">      if (settings.channel() &gt;= block.channels()) {</span>
+<span class="nc" id="L61">        reset(&quot;Gewählter Kanal ist in dieser Quelle nicht vorhanden&quot;);</span>
+<span class="nc" id="L62">        return;</span>
+      }
+<span class="fc bfc" id="L64" title="All 2 branches covered.">      if (generation != block.sourceGeneration()</span>
+<span class="pc bpc" id="L65" title="1 of 2 branches missed.">          || Double.compare(sampleRate, block.sampleRate()) != 0</span>
+<span class="fc bfc" id="L66" title="All 2 branches covered.">          || expectedFrame != block.firstFrameIndex()) {</span>
+<span class="fc" id="L67">        reset(&quot;Neues zusammenhängendes Analysefenster wird gesammelt&quot;);</span>
+<span class="fc" id="L68">        generation = block.sourceGeneration();</span>
+<span class="fc" id="L69">        sampleRate = block.sampleRate();</span>
+      }
+<span class="fc" id="L71">      float[] channel = block.channelView(settings.channel());</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">      for (float value : channel) {</span>
+<span class="pc bpc" id="L73" title="1 of 2 branches missed.">        if (!Float.isFinite(value)) {</span>
+<span class="nc" id="L74">          reset(&quot;Ungültiger Messwert – Fenster verworfen&quot;);</span>
+<span class="nc" id="L75">          return;</span>
+        }
+<span class="fc" id="L77">        ring[ringPosition] = value;</span>
+<span class="fc" id="L78">        ringPosition = (ringPosition + 1) % ring.length;</span>
+<span class="fc" id="L79">        ringSize = Math.min(ring.length, ringSize + 1);</span>
+<span class="fc" id="L80">        framesSinceFit++;</span>
+      }
+<span class="fc" id="L82">      expectedFrame = block.firstFrameIndex() + block.frameCount();</span>
+<span class="pc bpc" id="L83" title="1 of 4 branches missed.">      if (ringSize == ring.length &amp;&amp; framesSinceFit &gt;= settings.hopSamples()) {</span>
+<span class="fc" id="L84">        double[] window = new double[ring.length];</span>
+<span class="fc bfc" id="L85" title="All 2 branches covered.">        for (int i = 0; i &lt; window.length; i++) {</span>
+<span class="fc" id="L86">          window[i] = ring[(ringPosition + i) % ring.length];</span>
+        }
+<span class="fc" id="L88">        SignalFrame frame =</span>
+            new SignalFrame(
+                generation,
+                expectedFrame - ring.length,
+                sampleRate,
+<span class="fc" id="L93">                block.timestampNanos(),</span>
+<span class="fc" id="L94">                System.nanoTime());</span>
+<span class="fc" id="L95">        pending.set(new Window(frame, window, epoch.get()));</span>
+<span class="fc" id="L96">        framesSinceFit = 0;</span>
+<span class="fc" id="L97">        schedule();</span>
+      }
+
+    } finally {
+<span class="fc" id="L101">      stateLock.unlock();</span>
+    }
+<span class="fc" id="L103">  }</span>
+
+  /** Invalidate pending results after stopping, seeking, changing channel or switching source. */
+  public void reset(String message) {
+<span class="fc" id="L107">    stateLock.lock();</span>
+    try {
+<span class="pc bpc" id="L109" title="1 of 2 branches missed.">      if (closed.get()) {</span>
+<span class="nc" id="L110">        return;</span>
+      }
+<span class="fc" id="L112">      epoch.incrementAndGet();</span>
+<span class="fc" id="L113">      pending.set(null);</span>
+<span class="fc" id="L114">      ringSize = 0;</span>
+<span class="fc" id="L115">      ringPosition = 0;</span>
+<span class="fc" id="L116">      framesSinceFit = 0;</span>
+<span class="fc" id="L117">      expectedFrame = -1;</span>
+<span class="fc" id="L118">      status.accept(message);</span>
+
+    } finally {
+<span class="fc" id="L121">      stateLock.unlock();</span>
+    }
+<span class="fc" id="L123">  }</span>
+
+  private void schedule() {
+<span class="fc" id="L126">    stateLock.lock();</span>
+    try {
+<span class="pc bpc" id="L128" title="1 of 4 branches missed.">      if (!closed.get() &amp;&amp; scheduled.compareAndSet(false, true)) {</span>
+<span class="fc" id="L129">        worker.execute(this::drain);</span>
+      }
+
+    } finally {
+<span class="fc" id="L133">      stateLock.unlock();</span>
+    }
+<span class="fc" id="L135">  }</span>
+
+  private void drain() {
+    try {
+<span class="fc bfc" id="L139" title="All 2 branches covered.">      while (!closed.get()) {</span>
+<span class="fc" id="L140">        Window window = pending.getAndSet(null);</span>
+<span class="fc bfc" id="L141" title="All 2 branches covered.">        if (window == null) {</span>
+<span class="fc" id="L142">          break;</span>
+        }
+<span class="pc bpc" id="L144" title="1 of 2 branches missed.">        if (window.epoch() != epoch.get()) {</span>
+<span class="nc" id="L145">          continue;</span>
+        }
+<span class="fc bfc" id="L147" title="All 2 branches covered.">        if (activeEpoch != window.epoch()) {</span>
+<span class="fc" id="L148">          activeEpoch = window.epoch();</span>
+<span class="fc" id="L149">          fitter = new TonalModelFitter(settings);</span>
+<span class="fc" id="L150">          previous = null;</span>
+        }
+<span class="fc" id="L152">        SignalModelSnapshot fitted =</span>
+<span class="fc" id="L153">            Objects.requireNonNull(fitter).fit(window.frame(), window.samples(), previous);</span>
+<span class="fc" id="L154">        publish(window, fitted);</span>
+<span class="fc" id="L155">      }</span>
+<span class="nc" id="L156">    } catch (RuntimeException exception) {</span>
+<span class="nc bnc" id="L157" title="All 2 branches missed.">      if (!closed.get()) {</span>
+<span class="nc" id="L158">        reset(&quot;Analyse konnte nicht fortgesetzt werden: &quot; + exception.getMessage());</span>
+      }
+    } finally {
+<span class="fc" id="L161">      scheduled.set(false);</span>
+<span class="pc bpc" id="L162" title="1 of 4 branches missed.">      if (!closed.get() &amp;&amp; pending.get() != null) {</span>
+<span class="nc" id="L163">        schedule();</span>
+      }
+    }
+<span class="fc" id="L166">  }</span>
+
+  private void publish(Window window, SignalModelSnapshot fitted) {
+<span class="fc" id="L169">    stateLock.lock();</span>
+    try {
+<span class="pc bpc" id="L171" title="1 of 4 branches missed.">      if (!closed.get() &amp;&amp; window.epoch() == epoch.get()) {</span>
+<span class="fc" id="L172">        previous = fitted;</span>
+<span class="fc" id="L173">        output.accept(fitted);</span>
+      }
+
+    } finally {
+<span class="fc" id="L177">      stateLock.unlock();</span>
+    }
+<span class="fc" id="L179">  }</span>
+
+  @Override
+  public void close() {
+<span class="fc" id="L183">    stateLock.lock();</span>
+    try {
+<span class="pc bpc" id="L185" title="1 of 2 branches missed.">      if (closed.compareAndSet(false, true)) {</span>
+<span class="fc" id="L186">        epoch.incrementAndGet();</span>
+<span class="fc" id="L187">        pending.set(null);</span>
+<span class="fc" id="L188">        worker.shutdownNow();</span>
+      }
+
+    } finally {
+<span class="fc" id="L192">      stateLock.unlock();</span>
+    }
+<span class="fc" id="L194">  }</span>
+
+<span class="fc" id="L196">  private record Window(SignalFrame frame, double[] samples, long epoch) {</span>
+    // Owned by the analysis worker after a bounded copy from the input ring.
+  }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SignalModelSnapshot.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Audio Analyzer Signal Model</a> &gt; <a href="index.source.html" class="el_package">org.hammer.audio.signalmodel</a> &gt; <span class="el_source">SignalModelSnapshot.java</span></div><h1>SignalModelSnapshot.java</h1><pre class="source lang-java linenums">package org.hammer.audio.signalmodel;
+
+import java.util.List;
+import java.util.Objects;
+
+/** Immutable, sample-aligned original/model/residual triplet; display rounding never changes it. */
+public final class SignalModelSnapshot {
+  private final SignalFrame frame;
+  private final double[] originalSamples;
+  private final double[] modelSamples;
+  private final double[] residualSamples;
+  private final List&lt;ToneEstimate&gt; components;
+  private final double dcOffset;
+  private final double inputRms;
+  private final double errorRms;
+  private final double normalizedError;
+  private final String modelStatus;
+  private final double nextDataError;
+
+  public SignalModelSnapshot(
+      SignalFrame frame,
+      double[] original,
+      double[] reconstructed,
+      List&lt;ToneEstimate&gt; tones,
+      double offset,
+      String status,
+<span class="fc" id="L27">      double predictionError) {</span>
+<span class="fc" id="L28">    this.frame = Objects.requireNonNull(frame, &quot;frame&quot;);</span>
+<span class="fc" id="L29">    Objects.requireNonNull(original, &quot;original&quot;);</span>
+<span class="fc" id="L30">    Objects.requireNonNull(reconstructed, &quot;reconstructed&quot;);</span>
+<span class="pc bpc" id="L31" title="2 of 4 branches missed.">    if (original.length == 0</span>
+        || original.length != reconstructed.length
+<span class="pc bpc" id="L33" title="1 of 2 branches missed.">        || !Double.isFinite(offset)</span>
+<span class="fc bfc" id="L34" title="All 2 branches covered.">        || (!Double.isNaN(predictionError)</span>
+<span class="pc bpc" id="L35" title="2 of 4 branches missed.">            &amp;&amp; (!Double.isFinite(predictionError) || predictionError &lt; 0))) {</span>
+<span class="nc" id="L36">      throw new IllegalArgumentException(</span>
+          &quot;Expected aligned, nonempty signals and finite model values&quot;);
+    }
+<span class="fc" id="L39">    this.originalSamples = original.clone();</span>
+<span class="fc" id="L40">    this.modelSamples = reconstructed.clone();</span>
+<span class="fc" id="L41">    this.residualSamples = new double[original.length];</span>
+<span class="fc" id="L42">    double signalEnergy = 0;</span>
+<span class="fc" id="L43">    double errorEnergy = 0;</span>
+<span class="fc bfc" id="L44" title="All 2 branches covered.">    for (int i = 0; i &lt; original.length; i++) {</span>
+<span class="pc bpc" id="L45" title="2 of 4 branches missed.">      if (!Double.isFinite(original[i]) || !Double.isFinite(reconstructed[i])) {</span>
+<span class="nc" id="L46">        throw new IllegalArgumentException(&quot;Signal samples must be finite&quot;);</span>
+      }
+<span class="fc" id="L48">      residualSamples[i] = original[i] - reconstructed[i];</span>
+<span class="fc" id="L49">      signalEnergy += original[i] * original[i];</span>
+<span class="fc" id="L50">      errorEnergy += residualSamples[i] * residualSamples[i];</span>
+    }
+<span class="fc" id="L52">    inputRms = Math.sqrt(signalEnergy / original.length);</span>
+<span class="fc" id="L53">    errorRms = Math.sqrt(errorEnergy / original.length);</span>
+<span class="fc" id="L54">    normalizedError = errorRms / Math.max(inputRms, 1e-12);</span>
+<span class="fc" id="L55">    this.components = List.copyOf(tones);</span>
+<span class="fc" id="L56">    this.dcOffset = offset;</span>
+<span class="fc" id="L57">    this.modelStatus = Objects.requireNonNull(status, &quot;status&quot;);</span>
+<span class="fc" id="L58">    this.nextDataError = predictionError;</span>
+<span class="fc" id="L59">  }</span>
+
+  public long sourceGeneration() {
+<span class="fc" id="L62">    return frame.sourceGeneration();</span>
+  }
+
+  public long firstFrameIndex() {
+<span class="fc" id="L66">    return frame.firstFrameIndex();</span>
+  }
+
+  public double sampleRate() {
+<span class="fc" id="L70">    return frame.sampleRate();</span>
+  }
+
+  public long capturedAtNanos() {
+<span class="fc" id="L74">    return frame.capturedAtNanos();</span>
+  }
+
+  public long analysedAtNanos() {
+<span class="nc" id="L78">    return frame.analysedAtNanos();</span>
+  }
+
+  public double[] original() {
+<span class="fc" id="L82">    return originalSamples.clone();</span>
+  }
+
+  public double[] reconstructed() {
+<span class="fc" id="L86">    return modelSamples.clone();</span>
+  }
+
+  public double[] residual() {
+<span class="fc" id="L90">    return residualSamples.clone();</span>
+  }
+
+  public List&lt;ToneEstimate&gt; tones() {
+<span class="fc" id="L94">    return components;</span>
+  }
+
+  public double offset() {
+<span class="fc" id="L98">    return dcOffset;</span>
+  }
+
+  public double signalRms() {
+<span class="fc" id="L102">    return inputRms;</span>
+  }
+
+  public double residualRms() {
+<span class="fc" id="L106">    return errorRms;</span>
+  }
+
+  public double relativeError() {
+<span class="fc" id="L110">    return normalizedError;</span>
+  }
+
+  public String status() {
+<span class="fc" id="L114">    return modelStatus;</span>
+  }
+
+  public double predictionError() {
+<span class="fc" id="L118">    return nextDataError;</span>
+  }
+
+  public int sampleCount() {
+<span class="fc" id="L122">    return originalSamples.length;</span>
+  }
+
+  /** Evaluate the unrounded model at a time relative to its first sample. */
+  public double predict(double seconds) {
+<span class="fc" id="L127">    double value = dcOffset;</span>
+<span class="fc bfc" id="L128" title="All 2 branches covered.">    for (ToneEstimate tone : components) {</span>
+<span class="fc" id="L129">      value += tone.valueAt(seconds);</span>
+<span class="fc" id="L130">    }</span>
+<span class="fc" id="L131">    return value;</span>
+  }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>
