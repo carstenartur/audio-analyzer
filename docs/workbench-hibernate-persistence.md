@@ -44,11 +44,11 @@ machine-readable results remain in
 `target/jgit-storage-hibernate-contract/`. The normal Maven build retains its existing test selection.
 
 ```text
-io.github.carstenartur:jgit-storage-hibernate-core:0.12.2
-io.github.carstenartur:jgit-storage-hibernate-search:0.12.2
-JGit 7.8.1.202611041320-r
-Hibernate ORM 7.4.14.Final
-Flyway 13.8.0
+io.github.carstenartur:jgit-storage-hibernate-core:0.13.0
+io.github.carstenartur:jgit-storage-hibernate-search:0.13.0
+JGit 8.0.0.202612020050-r
+Hibernate ORM 7.4.18.Final
+Flyway 13.15.0
 ```
 
 The application creates one Spring-managed `DataSource` and one application-owned Hibernate
