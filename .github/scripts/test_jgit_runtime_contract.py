@@ -14,7 +14,7 @@ CONTRACT = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(CONTRACT)
 
 
-def dependency(artifact, version="0.12.2", group="io.github.carstenartur", children=()):
+def dependency(artifact, version="0.13.0", group="io.github.carstenartur", children=()):
     return {"groupId": group, "artifactId": artifact, "version": version,
             "type": "jar", "scope": "compile", "children": list(children)}
 
@@ -29,8 +29,8 @@ def archive(entries):
 
 class RuntimeContractTest(unittest.TestCase):
     def setUp(self):
-        self.expected = {"jgit-storage-hibernate-core": "0.12.2",
-                         "jgit-storage-hibernate-search": "0.12.2"}
+        self.expected = {"jgit-storage-hibernate-core": "0.13.0",
+                         "jgit-storage-hibernate-search": "0.13.0"}
         self.allowed = {"io.github.carstenartur:" + artifact for artifact in self.expected}
         self.tree = dependency("audio-app", "0.1.0-SNAPSHOT", "audioin", [
             dependency("jgit-storage-hibernate-core"),
